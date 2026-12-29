@@ -25,14 +25,25 @@ interface Body {
 }
 let loading: Promise<Body> | null = null;
 
+/** A framed page may not read the pixels of a plain image element, so fetch the file first where that works. */
+async function picture(url: string): Promise<ImageBitmap | HTMLImageElement> {
+  try {
+    return await createImageBitmap(await (await fetch(url)).blob());
+  } catch {
+    const image = new Image();
+    image.crossOrigin = 'anonymous';
+    image.src = url;
+    await image.decode();
+    return image;
+  }
+}
+
 async function load(): Promise<Body> {
   const coarse = new Uint8Array(Math.ceil(NX / COARSE) * Math.ceil(NY / COARSE) * Math.ceil(NZ / COARSE));
   const [cx, cy] = [Math.ceil(NX / COARSE), Math.ceil(NY / COARSE)];
   const slabs = await Promise.all(
     files.map(async (url, n) => {
-      const image = new Image();
-      image.src = url;
-      await image.decode();
+      const image = await picture(url);
       const canvas = document.createElement('canvas');
       canvas.width = NX * COLUMNS;
       const first = n * COLUMNS * ROWS;

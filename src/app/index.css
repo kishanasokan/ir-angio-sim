@@ -28,6 +28,15 @@ body,
   height: 100%;
 }
 
+html {
+  color-scheme: dark;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #3a4046 transparent;
+}
+
 body {
   @apply bg-suite-950 font-sans text-ink-100 antialiased;
 }
