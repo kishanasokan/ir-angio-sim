@@ -4,15 +4,56 @@ import { IDLE, type Controls } from '../sim/sim';
 
 /** One input path for the suite: controller, keyboard and mouse all become the same Controls, plus named presses. */
 
-export type Press = 'mode' | 'pair' | 'lock' | 'tray' | 'roadmap' | 'map' | 'pause' | 'back' | 'zoomIn' | 'zoomOut' | 'help' | 'fine' | 'latch' | 'follow';
+export type Press =
+  | 'mode'
+  | 'pair'
+  | 'lock'
+  | 'tray'
+  | 'roadmap'
+  | 'map'
+  | 'pause'
+  | 'back'
+  | 'zoomIn'
+  | 'zoomOut'
+  | 'help'
+  | 'fine'
+  | 'latch'
+  | 'follow';
 export type HandMode = 'cath' | 'control';
 
 const KEYS: Readonly<Record<string, Press>> = {
-  KeyC: 'mode', Tab: 'pair', KeyL: 'lock', KeyB: 'tray', KeyT: 'tray', KeyR: 'roadmap', KeyG: 'map', Escape: 'pause', Backspace: 'back', KeyX: 'zoomIn', KeyZ: 'zoomOut', KeyH: 'help', KeyV: 'latch', KeyN: 'follow',
+  KeyC: 'mode',
+  Tab: 'pair',
+  KeyL: 'lock',
+  KeyB: 'tray',
+  KeyT: 'tray',
+  KeyR: 'roadmap',
+  KeyG: 'map',
+  Escape: 'pause',
+  Backspace: 'back',
+  KeyX: 'zoomIn',
+  KeyZ: 'zoomOut',
+  KeyH: 'help',
+  KeyV: 'latch',
+  KeyN: 'follow',
 };
-const PAD: readonly (readonly [number, Press])[] = [[3, 'mode'], [12, 'pair'], [13, 'pair'], [11, 'lock'], [5, 'tray'], [2, 'roadmap'], [8, 'map'], [9, 'pause'], [1, 'back'], [15, 'zoomIn'], [14, 'zoomOut'], [10, 'fine']];
+const PAD: readonly (readonly [number, Press])[] = [
+  [3, 'mode'],
+  [12, 'pair'],
+  [13, 'pair'],
+  [11, 'lock'],
+  [5, 'tray'],
+  [2, 'roadmap'],
+  [8, 'map'],
+  [9, 'pause'],
+  [1, 'back'],
+  [15, 'zoomIn'],
+  [14, 'zoomOut'],
+  [10, 'fine'],
+];
 const DEAD = 0.14;
-const curve = (x: number): number => (Math.abs(x) < DEAD ? 0 : Math.sign(x) * ((Math.abs(x) - DEAD) / (1 - DEAD)) ** 1.8);
+const curve = (x: number): number =>
+  Math.abs(x) < DEAD ? 0 : Math.sign(x) * ((Math.abs(x) - DEAD) / (1 - DEAD)) ** 1.8;
 const clampUnit = (x: number): number => Math.max(-1, Math.min(1, x));
 
 export class SuiteInput {
@@ -33,11 +74,16 @@ export class SuiteInput {
     const onDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) return;
       const panel = document.querySelector('[data-suite-panel]');
-      if (panel && (e.code === 'Tab' || e.code === 'Enter' || e.code === 'Space' || e.code.startsWith('Arrow'))) return;
+      if (
+        panel &&
+        (e.code === 'Tab' || e.code === 'Enter' || e.code === 'Space' || e.code.startsWith('Arrow'))
+      )
+        return;
       if (e.metaKey || e.ctrlKey) return;
       if (!e.repeat && KEYS[e.code]) this.presses.add(KEYS[e.code] as Press);
       this.down.add(e.code);
-      if (['Space', 'Tab', 'Backspace', 'Enter'].includes(e.code) || e.code.startsWith('Arrow')) e.preventDefault();
+      if (['Space', 'Tab', 'Backspace', 'Enter'].includes(e.code) || e.code.startsWith('Arrow'))
+        e.preventDefault();
     };
     const onUp = (e: KeyboardEvent) => this.down.delete(e.code);
     const clear = () => {
@@ -108,7 +154,8 @@ export class SuiteInput {
     const key = (code: string) => (this.down.has(code) ? 1 : 0);
     let pad: Gamepad | null = null;
     try {
-      pad = [...(navigator.getGamepads?.() ?? [])].find((p): p is Gamepad => p !== null && p.connected) ?? null;
+      pad =
+        [...(navigator.getGamepads?.() ?? [])].find((p): p is Gamepad => p !== null && p.connected) ?? null;
     } catch {
       // Some frames do not allow the Gamepad API; the keyboard still works.
     }
@@ -118,7 +165,9 @@ export class SuiteInput {
       const now = pad.buttons.map((b) => b.value > 0.4);
       if (now.some((v, i) => v && !this.padBefore[i])) notePadPress();
       // Menu navigation has its own reader while a panel is open; here only pause and tray close it.
-      for (const [i, press] of PAD) if (now[i] && !this.padBefore[i] && (!panelOpen || press === 'pause' || press === 'tray')) this.presses.add(press);
+      for (const [i, press] of PAD)
+        if (now[i] && !this.padBefore[i] && (!panelOpen || press === 'pause' || press === 'tray'))
+          this.presses.add(press);
       this.padBefore = now;
     }
     const axis = (i: number) => curve(pad?.axes[i] ?? 0);
@@ -148,7 +197,10 @@ export class SuiteInput {
       const spend = (name: keyof SuiteInput['drag'], rate: number): number => {
         const most = rate * dt;
         const part = Math.max(-most, Math.min(most, this.drag[name]));
-        this.drag[name] = Math.abs(this.drag[name]) > most * 14 ? Math.sign(this.drag[name]) * most * 14 : this.drag[name] - part;
+        this.drag[name] =
+          Math.abs(this.drag[name]) > most * 14
+            ? Math.sign(this.drag[name]) * most * 14
+            : this.drag[name] - part;
         return most > 0 ? part / most : 0;
       };
       c.inner = clampUnit(c.inner + spend('inner', FEEL.advance));
@@ -160,7 +212,11 @@ export class SuiteInput {
       c.panX = clampUnit(c.panX + spend('panX', 160));
       c.panZ = clampUnit(c.panZ + spend('panZ', 160));
     }
-    this.live = [c.inner, c.outer, c.innerTurn, c.outerTurn].some((x) => Math.abs(x) > 0.2) || c.dsa || c.act || c.inject;
+    this.live =
+      [c.inner, c.outer, c.innerTurn, c.outerTurn].some((x) => Math.abs(x) > 0.2) ||
+      c.dsa ||
+      c.act ||
+      c.inject;
     const presses = [...this.presses];
     this.presses.clear();
     return { controls: c, presses };
@@ -169,7 +225,9 @@ export class SuiteInput {
   rumble(strong: number, weak: number, ms: number): void {
     try {
       const pad = [...(navigator.getGamepads?.() ?? [])].find((p) => p?.connected);
-      void pad?.vibrationActuator?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })?.catch?.(() => undefined);
+      void pad?.vibrationActuator
+        ?.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: strong, weakMagnitude: weak })
+        ?.catch?.(() => undefined);
     } catch {
       // Rumble is a bonus.
     }

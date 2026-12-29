@@ -1,6 +1,22 @@
 import { FEEL, tool } from '../content/devices';
 import type { Step } from '../content/types';
-import { aims, exchange, facingError, finish, IDLE, isDone, nextPair, selectTool, targetOf, tipNode, wire, working, workNode, type Controls, type Sim } from './sim';
+import {
+  aims,
+  exchange,
+  facingError,
+  finish,
+  IDLE,
+  isDone,
+  nextPair,
+  selectTool,
+  targetOf,
+  tipNode,
+  wire,
+  working,
+  workNode,
+  type Controls,
+  type Sim,
+} from './sim';
 import { branchDirection, leader, steerAngle, type Aim } from './nav';
 import { at, canon, clamp, dot, fraction, len, need, nodeAt, pathBetween, sub, unit, vesselOf } from './tree';
 
@@ -9,7 +25,13 @@ import { at, canon, clamp, dot, fraction, len, need, nodeAt, pathBetween, sub, u
  * in guided mode and proves in the tests that every case can be finished.
  */
 
-export interface Bot { hold: number; phase: string; stuck: number; best: number; settle: number }
+export interface Bot {
+  hold: number;
+  phase: string;
+  stuck: number;
+  best: number;
+  settle: number;
+}
 export const makeBot = (): Bot => ({ hold: 0, phase: '', stuck: 0, best: Infinity, settle: 0 });
 
 const wrap = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
@@ -75,7 +97,8 @@ export function botStep(sim: Sim, bot: Bot, dt: number): Controls {
   }
   if (sim.sbp < 92 && sim.given < sim.lost) sim.given += 350;
   const { nav, tree } = sim;
-  if (sim.acting === 0 && sim.tool !== null && !(s.do === 'treat' && s.tool === sim.tool)) selectTool(sim, null);
+  if (sim.acting === 0 && sim.tool !== null && !(s.do === 'treat' && s.tool === sim.tool))
+    selectTool(sim, null);
   if (sim.run !== null) {
     // Film four seconds.
     if (sim.time - sim.run.start < 5) c.dsa = true;
@@ -90,7 +113,8 @@ export function botStep(sim: Sim, bot: Bot, dt: number): Controls {
     // Rail first: the current catheter goes to the target, then the stiff wire, then the exchange.
     if (wire(sim).def.id !== 'amplatz') {
       const far = goalNode(sim, s);
-      if (vesselOf(tree, workNode(sim)).def.id !== vesselOf(tree, far).def.id) return drive(sim, bot, far, c, false);
+      if (vesselOf(tree, workNode(sim)).def.id !== vesselOf(tree, far).def.id)
+        return drive(sim, bot, far, c, false);
       exchange(sim, 'wire', 'amplatz');
       return c;
     }
@@ -122,7 +146,14 @@ export function botStep(sim: Sim, bot: Bot, dt: number): Controls {
       const onPath = beyond.slice(0, -1).every((n, i) => nav.route[i] === undefined || nav.route[i] === n);
       if (!onPath || w.depth < goalArc + 24) {
         // Give up on extra purchase where the vessel ends.
-        const far = pathBetween(tree, nav.route[0] ?? 0, nodeAt(v, v.flow === -1 && sim.def.access.toward === 'root' && nav.route.includes(v.start + 1) ? 0 : 1));
+        const far = pathBetween(
+          tree,
+          nav.route[0] ?? 0,
+          nodeAt(
+            v,
+            v.flow === -1 && sim.def.access.toward === 'root' && nav.route.includes(v.start + 1) ? 0 : 1,
+          ),
+        );
         if (onPath && w.depth >= goalArc + 10 && bot.hold > 3) bot.phase = 'rail';
         else {
           bot.hold += onPath && w.depth >= goalArc ? dt : 0;
@@ -182,7 +213,8 @@ export function botStep(sim: Sim, bot: Bot, dt: number): Controls {
 
 const arcOf = (sim: Sim, path: readonly number[]): number => {
   let arc = 0;
-  for (let i = 1; i < path.length; i += 1) arc += len(sub(at(sim.tree, path[i] ?? 0), at(sim.tree, path[i - 1] ?? 0)));
+  for (let i = 1; i < path.length; i += 1)
+    arc += len(sub(at(sim.tree, path[i] ?? 0), at(sim.tree, path[i - 1] ?? 0)));
   return arc;
 };
 
@@ -230,8 +262,11 @@ function drive(sim: Sim, bot: Bot, goal: number, c: Controls, wireOnly: boolean)
   // The next place where the straight way is not our way, and which device can make the turn.
   const turnHere = nextTurn(sim, path, lead.depth);
   // A branch we do not want comes first: turn away from it, then slide past.
-  const reachNow = tube.def.role === 'micro' || (lead === w && w.depth - tube.depth > 7) ? w.def.reach : tube.def.reach;
-  const stray = aims(nav, 8, 2).find((a) => !path.includes(a.next) && a.angle >= reachNow[0] && a.angle <= reachNow[1]);
+  const reachNow =
+    tube.def.role === 'micro' || (lead === w && w.depth - tube.depth > 7) ? w.def.reach : tube.def.reach;
+  const stray = aims(nav, 8, 2).find(
+    (a) => !path.includes(a.next) && a.angle >= reachNow[0] && a.angle <= reachNow[1],
+  );
   if (stray !== undefined && (turnHere === null || turnHere.arc - lead.depth > stray.dist + 2)) {
     if (stray.err < FEEL.aimTolerance + 0.12) {
       c.innerTurn = 0.6;
@@ -247,7 +282,8 @@ function drive(sim: Sim, bot: Bot, goal: number, c: Controls, wireOnly: boolean)
     }
   }
   if (turnHere !== null && turnHere.arc - lead.depth < 23) {
-    const fits = (r: readonly [number, number]) => turnHere.angle >= r[0] - 0.02 && turnHere.angle <= r[1] - 0.02;
+    const fits = (r: readonly [number, number]) =>
+      turnHere.angle >= r[0] - 0.02 && turnHere.angle <= r[1] - 0.02;
     const steer = fits(w.def.reach) && (turnHere.arc - tube.depth > 9 || !fits(tube.def.reach)) ? w : tube;
     if (steer === tube && w.depth > tube.depth + 1) {
       if (tube.depth < turnHere.arc - 9) c.outer = clamp((turnHere.arc - 7 - tube.depth) / 8, 0.2, 1);
@@ -275,7 +311,8 @@ function drive(sim: Sim, bot: Bot, goal: number, c: Controls, wireOnly: boolean)
   const end = arcOf(sim, path);
   const wireGoal = wireOnly ? end : Math.min(end + 40, wireLimit(sim, path));
   const lead0 = turnHere === null ? wireGoal : Math.min(wireGoal, turnHere.arc - 12);
-  if (w.depth < Math.min(lead0, tube.depth + 45) - 0.5) c.inner = clamp((Math.min(lead0, tube.depth + 45) - w.depth) / 8, 0.25, 1);
+  if (w.depth < Math.min(lead0, tube.depth + 45) - 0.5)
+    c.inner = clamp((Math.min(lead0, tube.depth + 45) - w.depth) / 8, 0.25, 1);
   else if (!wireOnly && tube.depth < stop) c.outer = clamp((stop - tube.depth) / 8, 0.25, 1);
   else if (wireOnly && w.depth < end) c.inner = 0.6;
   else if (wireOnly) bot.hold += 1 / 60;
@@ -291,13 +328,22 @@ function wireLimit(sim: Sim, path: readonly number[]): number {
   return arcOf(sim, path) + Math.max(0, steps - 1) * v.spacing;
 }
 
-function divergence(route: readonly number[], path: readonly number[], arc: readonly number[]): number | null {
-  for (let i = 0; i < route.length && i < path.length; i += 1) if (route[i] !== path[i]) return arc[i - 1] ?? 0;
+function divergence(
+  route: readonly number[],
+  path: readonly number[],
+  arc: readonly number[],
+): number | null {
+  for (let i = 0; i < route.length && i < path.length; i += 1)
+    if (route[i] !== path[i]) return arc[i - 1] ?? 0;
   return null;
 }
 
 /** The next branch on the path that the devices would not take by going straight on. */
-function nextTurn(sim: Sim, path: readonly number[], from: number): { arc: number; angle: number; az: number } | null {
+function nextTurn(
+  sim: Sim,
+  path: readonly number[],
+  from: number,
+): { arc: number; angle: number; az: number } | null {
   const { nav, tree } = sim;
   const near = aims(nav, 24, 2);
   let arc = 0;

@@ -21,10 +21,36 @@ export interface Target {
 }
 
 export type Lesion =
-  | { readonly kind: 'bleed'; readonly vessel: string; readonly at: number; readonly rate: number; readonly stops: readonly string[]; readonly backdoor?: string }
-  | { readonly kind: 'stenosis'; readonly vessel: string; readonly at: number; readonly length: number; readonly residual: number; readonly fixedBy: readonly string[] }
-  | { readonly kind: 'clot'; readonly vessel: string; readonly at: number; readonly length: number; readonly fixedBy: readonly string[] }
-  | { readonly kind: 'tumor'; readonly vessel: string; readonly radius: number; readonly stops: readonly string[]; readonly label: string };
+  | {
+      readonly kind: 'bleed';
+      readonly vessel: string;
+      readonly at: number;
+      readonly rate: number;
+      readonly stops: readonly string[];
+      readonly backdoor?: string;
+    }
+  | {
+      readonly kind: 'stenosis';
+      readonly vessel: string;
+      readonly at: number;
+      readonly length: number;
+      readonly residual: number;
+      readonly fixedBy: readonly string[];
+    }
+  | {
+      readonly kind: 'clot';
+      readonly vessel: string;
+      readonly at: number;
+      readonly length: number;
+      readonly fixedBy: readonly string[];
+    }
+  | {
+      readonly kind: 'tumor';
+      readonly vessel: string;
+      readonly radius: number;
+      readonly stops: readonly string[];
+      readonly label: string;
+    };
 
 export type Step = {
   readonly text: string;
@@ -44,7 +70,8 @@ export interface CaseDef {
   /** Number in the owner's case list. */
   readonly n: number;
   readonly title: string;
-  readonly group: 'Bleeding' | 'Embolization' | 'Oncology' | 'Veins and filters' | 'Clot and stenosis' | 'Neuro' | 'Portal';
+  readonly group:
+    'Bleeding' | 'Embolization' | 'Oncology' | 'Veins and filters' | 'Clot and stenosis' | 'Neuro' | 'Portal';
   readonly level: 1 | 2 | 3;
   readonly system: 'artery' | 'vein';
   readonly sex: 'f' | 'm';
@@ -52,7 +79,13 @@ export interface CaseDef {
   readonly story: string;
   readonly findings: readonly string[];
   readonly plan: string;
-  readonly access: { readonly vessel: string; readonly at: number; readonly toward: 'root' | 'end'; readonly label: string; readonly french: number };
+  readonly access: {
+    readonly vessel: string;
+    readonly at: number;
+    readonly toward: 'root' | 'end';
+    readonly label: string;
+    readonly french: number;
+  };
   readonly stack: readonly string[];
   readonly vitals: { readonly hr: number; readonly sbp: number; readonly spo2: number };
   /** Blood already lost, mL. */

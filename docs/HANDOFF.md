@@ -2,7 +2,13 @@
 
 This page gets a new contributor, or a new AI chat session, productive without the history of earlier conversations. The repository carries everything: rules, specs, plans, decisions and a log of what each phase built.
 
-## Current state (2026-10-06)
+## Current direction (2026-12-29)
+
+The owner redirected the project: finish a lightweight simulator with as many cases as possible, and stop the physics work. The result is the case suite in `src/suite/`, with 32 cases. Start with [CLAUDE.md](../CLAUDE.md); it replaces the milestone process below. What remains is the owner's play-test and the medical review ([MEDICAL-REVIEW.md](MEDICAL-REVIEW.md)). An IR learning platform may later link to cases by id and listen for `irsim:case-result`.
+
+Everything below is the history of the physics sandbox.
+
+## Sandbox state (2026-10-06)
 
 | Milestone M1 (Foundations) | Status | Commit |
 | --- | --- | --- |

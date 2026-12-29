@@ -14,6 +14,15 @@ export function Cases({ linked, onBack }: { readonly linked: string; readonly on
       // Some frames do not allow it; the case still opens.
     }
   };
-  if (id === null) return <CaseList onPick={open} onBack={() => { open(null); onBack(); }} />;
+  if (id === null)
+    return (
+      <CaseList
+        onPick={open}
+        onBack={() => {
+          open(null);
+          onBack();
+        }}
+      />
+    );
   return <CaseScreen key={id} id={id} onExit={() => open(null)} />;
 }

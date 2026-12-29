@@ -57,7 +57,11 @@ function catmull(points: readonly P3[], ds: readonly number[]): { p: V3; d: numb
     for (let s = 0; s < 24; s += 1) {
       const t = s / 24;
       const f = (i: 0 | 1 | 2) =>
-        0.5 * (2 * b[i] + (c[i] - a[i]) * t + (2 * a[i] - 5 * b[i] + 4 * c[i] - e[i]) * t * t + (3 * b[i] - a[i] - 3 * c[i] + e[i]) * t * t * t);
+        0.5 *
+        (2 * b[i] +
+          (c[i] - a[i]) * t +
+          (2 * a[i] - 5 * b[i] + 4 * c[i] - e[i]) * t * t +
+          (3 * b[i] - a[i] - 3 * c[i] + e[i]) * t * t * t);
       out.push({ p: [f(0), f(1), f(2)], d: (ds[k] ?? 1) * (1 - t) + (ds[k + 1] ?? 1) * t });
     }
   }
@@ -67,7 +71,8 @@ function catmull(points: readonly P3[], ds: readonly number[]): { p: V3; d: numb
 
 function resample(fine: { p: V3; d: number }[]): { p: V3; d: number }[] {
   const arc = [0];
-  for (let i = 1; i < fine.length; i += 1) arc.push((arc[i - 1] ?? 0) + len(sub(fine[i]?.p ?? [0, 0, 0], fine[i - 1]?.p ?? [0, 0, 0])));
+  for (let i = 1; i < fine.length; i += 1)
+    arc.push((arc[i - 1] ?? 0) + len(sub(fine[i]?.p ?? [0, 0, 0], fine[i - 1]?.p ?? [0, 0, 0])));
   const total = arc[arc.length - 1] ?? 0;
   const n = Math.max(2, Math.round(total / SPACING));
   const out: { p: V3; d: number }[] = [];
@@ -163,7 +168,8 @@ export const need = (tree: Tree, id: string): Vessel => {
   return vessel;
 };
 export const at = (tree: Tree, node: number): V3 => tree.pos[node] ?? [0, 0, 0];
-export const nodeAt = (vessel: Vessel, f: number): number => vessel.start + Math.round(clamp(f, 0, 1) * (vessel.count - 1));
+export const nodeAt = (vessel: Vessel, f: number): number =>
+  vessel.start + Math.round(clamp(f, 0, 1) * (vessel.count - 1));
 export const fraction = (tree: Tree, node: number): number => {
   const vessel = vesselOf(tree, node);
   return (node - vessel.start) / (vessel.count - 1);
@@ -209,7 +215,8 @@ export function downstream(tree: Tree, node: number): Set<string> {
   const out = new Set<string>();
   const visit = (vessel: Vessel, from: number): void => {
     out.add(vessel.def.id);
-    for (const kid of tree.vessels) if (kid.root >= from && kid.root < vessel.start + vessel.count) visit(kid, kid.start);
+    for (const kid of tree.vessels)
+      if (kid.root >= from && kid.root < vessel.start + vessel.count) visit(kid, kid.start);
   };
   visit(vesselOf(tree, node), node);
   return out;

@@ -8,7 +8,13 @@ import { BLOBS, STROKES } from './anatomy2d';
 /** Draws the monitor on 2D canvas: fluoro, DSA, roadmap, last image hold and the 3D map. Design values throughout. */
 
 export type Mode = 'fluoro' | 'dsa' | 'hold' | 'map';
-export interface Pose { rao: number; cranial: number; x: number; z: number; fov: number }
+export interface Pose {
+  rao: number;
+  cranial: number;
+  x: number;
+  z: number;
+  fov: number;
+}
 
 const SIZE = 768;
 const DEG = Math.PI / 180;
@@ -40,7 +46,8 @@ export function projector(pose: Pose, size: number): (p: P3) => [number, number,
   };
 }
 
-const poseKey = (p: Pose): string => `${p.rao.toFixed(1)}|${p.cranial.toFixed(1)}|${p.x.toFixed(1)}|${p.z.toFixed(1)}|${p.fov}`;
+const poseKey = (p: Pose): string =>
+  `${p.rao.toFixed(1)}|${p.cranial.toFixed(1)}|${p.x.toFixed(1)}|${p.z.toFixed(1)}|${p.fov}`;
 
 export class XRay {
   private readonly out: CanvasRenderingContext2D;
@@ -159,7 +166,10 @@ export class XRay {
       const grad = g.createRadialGradient(x, y, R * soft, x, y, R);
       const v = Math.round(255 * (1 - a));
       grad.addColorStop(0, `rgb(${v},${v},${v})`);
-      grad.addColorStop(0.7, `rgb(${Math.round(255 - (255 - v) * 0.7)},${Math.round(255 - (255 - v) * 0.7)},${Math.round(255 - (255 - v) * 0.7)})`);
+      grad.addColorStop(
+        0.7,
+        `rgb(${Math.round(255 - (255 - v) * 0.7)},${Math.round(255 - (255 - v) * 0.7)},${Math.round(255 - (255 - v) * 0.7)})`,
+      );
       grad.addColorStop(1, '#fff');
       g.fillStyle = grad;
       g.beginPath();
@@ -180,13 +190,26 @@ export class XRay {
           const v = need(tree, l.vessel);
           const end = v.start + v.count - 1;
           const closed = l.stops.every((id) => isDone(sim, id));
-          const c = Math.max(stain(sim.injections, end, sim.time), concentration(sim.injections, end, sim.time) * 0.7);
+          const c = Math.max(
+            stain(sim.injections, end, sim.time),
+            concentration(sim.injections, end, sim.time) * 0.7,
+          );
           if (!closed) blob(at(tree, end), l.radius, c * 0.5, 0.5);
         }
         if (l.kind === 'bleed') {
           const p = at(tree, nodeAt(need(tree, l.vessel), l.at));
           const pool = sim.pool[i] ?? 0;
-          for (let k = 0; k < 6; k += 1) blob([p[0] + Math.sin(k * 2.4) * (2 + pool * 9), p[1], p[2] - k * pool * 2.6 + Math.cos(k * 1.7) * 3 * pool], 2.4 + pool * (8 - k * 0.6), Math.min(0.85, pool * 2.2), 0.4);
+          for (let k = 0; k < 6; k += 1)
+            blob(
+              [
+                p[0] + Math.sin(k * 2.4) * (2 + pool * 9),
+                p[1],
+                p[2] - k * pool * 2.6 + Math.cos(k * 1.7) * 3 * pool,
+              ],
+              2.4 + pool * (8 - k * 0.6),
+              Math.min(0.85, pool * 2.2),
+              0.4,
+            );
           void bleeding;
         }
       });
@@ -199,11 +222,22 @@ export class XRay {
         const cur = to(at(tree, node));
         const c = level(node);
         const r = tree.r[node] ?? 1;
-        if (c > 0.012 && r > 0 && Math.max(cur[0], prev[0]) > -30 && Math.min(cur[0], prev[0]) < SIZE + 30 && Math.max(cur[1], prev[1]) > -30 && Math.min(cur[1], prev[1]) < SIZE + 30) {
+        if (
+          c > 0.012 &&
+          r > 0 &&
+          Math.max(cur[0], prev[0]) > -30 &&
+          Math.min(cur[0], prev[0]) < SIZE + 30 &&
+          Math.max(cur[1], prev[1]) > -30 &&
+          Math.min(cur[1], prev[1]) < SIZE + 30
+        ) {
           any = true;
           // Attenuation along the ray grows with the vessel's thickness.
           const full = 1 - Math.exp(-c * (0.55 + 0.42 * r));
-          for (const [w, k] of [[1, 0.5], [0.78, 0.8], [0.45, 1]] as const) {
+          for (const [w, k] of [
+            [1, 0.5],
+            [0.78, 0.8],
+            [0.45, 1],
+          ] as const) {
             const g8 = Math.round(255 * (1 - full * k * 0.93));
             g.strokeStyle = `rgb(${g8},${g8},${g8})`;
             g.lineWidth = Math.max(0.9, 2 * r * cur[2] * w);
@@ -220,7 +254,12 @@ export class XRay {
     return any;
   }
 
-  private line(g: CanvasRenderingContext2D, pts: readonly [number, number, number][], width: number, style: string): void {
+  private line(
+    g: CanvasRenderingContext2D,
+    pts: readonly [number, number, number][],
+    width: number,
+    style: string,
+  ): void {
     g.beginPath();
     pts.forEach(([x, y], i) => (i === 0 ? g.moveTo(x, y) : g.lineTo(x, y)));
     g.strokeStyle = style;
@@ -237,7 +276,13 @@ export class XRay {
       const pts = shapeOf(nav, u).map(to);
       const m = pts[pts.length - 1]?.[2] ?? 2;
       const w = Math.max(u.def.role === 'wire' ? 1.7 : 2, u.def.od * m);
-      if (map) this.line(g, pts, w * 1.1, u.def.role === 'wire' ? '#f4f7f9' : u.def.role === 'micro' ? '#f2b84b' : '#4fb3bf');
+      if (map)
+        this.line(
+          g,
+          pts,
+          w * 1.1,
+          u.def.role === 'wire' ? '#f4f7f9' : u.def.role === 'micro' ? '#f2b84b' : '#4fb3bf',
+        );
       else if (u.def.role === 'wire') this.line(g, pts, w, `rgba(10,11,12,${0.88 * alpha})`);
       else {
         this.line(g, pts, w, `rgba(16,18,20,${0.42 * alpha})`);
@@ -249,7 +294,7 @@ export class XRay {
     for (const e of sim.emboli) {
       const p = at(tree, e.node);
       const [x, y, m] = to(p);
-      const r = Math.max(2.2, (tree.r0[e.node] ?? 1)) * m;
+      const r = Math.max(2.2, tree.r0[e.node] ?? 1) * m;
       g.strokeStyle = map ? '#ffd58a' : `rgba(6,7,8,${0.9 * alpha})`;
       g.lineWidth = Math.max(1, 0.35 * m);
       if (e.kind === 'coil' || e.kind === 'plug') {
@@ -257,7 +302,8 @@ export class XRay {
         for (let k = 0; k < 46; k += 1) {
           const t = k * 0.75 + e.seed;
           const px = x + Math.cos(t) * r * (0.75 + 0.3 * Math.sin(k * 1.9 + e.seed));
-          const py = y + Math.sin(t) * r * (0.75 + 0.3 * Math.cos(k * 1.3)) + Math.sin(k * 0.4 + e.seed) * r * 0.7;
+          const py =
+            y + Math.sin(t) * r * (0.75 + 0.3 * Math.cos(k * 1.3)) + Math.sin(k * 0.4 + e.seed) * r * 0.7;
           if (k === 0) g.moveTo(px, py);
           else g.lineTo(px, py);
         }
@@ -269,7 +315,8 @@ export class XRay {
       const before = to(at(tree, Math.max(0, d.node - 3)));
       const after = to(at(tree, Math.min(tree.pos.length - 1, d.node + 3)));
       const [x, y, m] = to(p);
-      if (['sample', 'pressure', 'biopsy', 'needle', 'aspirate', 'balloon', 'stentriever'].includes(d.kind)) continue;
+      if (['sample', 'pressure', 'biopsy', 'needle', 'aspirate', 'balloon', 'stentriever'].includes(d.kind))
+        continue;
       const dir = Math.atan2(after[1] - before[1], after[0] - before[0]);
       g.save();
       g.translate(x, y);
@@ -305,7 +352,12 @@ export class XRay {
       const m = a[2];
       if (sim.acting > 0 || sim.pressure > 0) {
         const grow = Math.min(1, Math.max(sim.acting, sim.pressure / 8));
-        this.line(g, [a, b], Math.max(3, sim.size * m * grow), map ? 'rgba(255,213,138,.55)' : 'rgba(12,13,14,.38)');
+        this.line(
+          g,
+          [a, b],
+          Math.max(3, sim.size * m * grow),
+          map ? 'rgba(255,213,138,.55)' : 'rgba(12,13,14,.38)',
+        );
       } else this.line(g, [a, b], 2.4 * m, map ? 'rgba(255,213,138,.8)' : 'rgba(16,18,20,.45)');
       for (const q of [a, b]) {
         g.fillStyle = map ? '#fff' : '#060708';
@@ -331,7 +383,8 @@ export class XRay {
     g.globalAlpha = strength;
     const [ox, oy] = [Math.random() * 256, Math.random() * 256];
     const k = 1.6;
-    for (let x = -ox; x < SIZE; x += 256 * k) for (let y = -oy; y < SIZE; y += 256 * k) g.drawImage(tile, x, y, 256 * k, 256 * k);
+    for (let x = -ox; x < SIZE; x += 256 * k)
+      for (let y = -oy; y < SIZE; y += 256 * k) g.drawImage(tile, x, y, 256 * k, 256 * k);
     g.globalAlpha = 1;
     g.globalCompositeOperation = 'source-over';
   }
@@ -359,7 +412,8 @@ export class XRay {
       g.globalAlpha = 1;
     } else g.drawImage(this.bg[0], 0, 0, SIZE, SIZE);
     const levels = (node: number) => concentration(sim.injections, node, sim.time);
-    if (dsa && this.peak) for (let i = 0; i < this.peak.length; i += 1) this.peak[i] = Math.max(this.peak[i] ?? 0, levels(i));
+    if (dsa && this.peak)
+      for (let i = 0; i < this.peak.length; i += 1) this.peak[i] = Math.max(this.peak[i] ?? 0, levels(i));
     if (!dsa && this.roadmap && this.peak) {
       const { peak } = this;
       if (this.contrast(sim, pose, (n) => peak[n] ?? 0, false)) {
@@ -425,14 +479,28 @@ export class XRay {
       return { v, pts, depth: at(tree, v.start + (v.count >> 1))[1] };
     });
     list.sort((a, b) => b.depth - a.depth);
-    for (const [w, light, dark] of [[1.12, '#3c0f12', '#0f1c33'], [1, '#a3373b', '#33548f'], [0.62, '#c9565a', '#4d74b8'], [0.26, '#e98f8c', '#8fb0e6']] as const) {
+    for (const [w, light, dark] of [
+      [1.12, '#3c0f12', '#0f1c33'],
+      [1, '#a3373b', '#33548f'],
+      [0.62, '#c9565a', '#4d74b8'],
+      [0.26, '#e98f8c', '#8fb0e6'],
+    ] as const) {
       for (const { v, pts } of list) {
         const pulmonary = vein && v.flow === 1;
         g.strokeStyle = vein && !pulmonary ? dark : light;
         for (let i = 1; i < pts.length; i += 1) {
           const [a, b] = [pts[i - 1], pts[i]];
           const r = tree.r[v.start + i] ?? 0;
-          if (!a || !b || r === 0 || (b[0] < -40 && a[0] < -40) || (b[0] > SIZE + 40 && a[0] > SIZE + 40) || (b[1] < -40 && a[1] < -40) || (b[1] > SIZE + 40 && a[1] > SIZE + 40)) continue;
+          if (
+            !a ||
+            !b ||
+            r === 0 ||
+            (b[0] < -40 && a[0] < -40) ||
+            (b[0] > SIZE + 40 && a[0] > SIZE + 40) ||
+            (b[1] < -40 && a[1] < -40) ||
+            (b[1] > SIZE + 40 && a[1] > SIZE + 40)
+          )
+            continue;
           g.globalAlpha = w > 0.9 ? 0.75 : 0.5;
           g.lineWidth = Math.max(1, 2 * r * b[2] * w);
           g.beginPath();
@@ -449,7 +517,15 @@ export class XRay {
     const used: [number, number][] = [];
     for (const { v, pts } of list) {
       const p = pts[Math.floor(pts.length * 0.55)];
-      if (!p || p[0] < 20 || p[0] > SIZE - 130 || p[1] < 46 || p[1] > SIZE - 40 || (tree.r[v.start + 1] ?? 0) === 0) continue;
+      if (
+        !p ||
+        p[0] < 20 ||
+        p[0] > SIZE - 130 ||
+        p[1] < 46 ||
+        p[1] > SIZE - 40 ||
+        (tree.r[v.start + 1] ?? 0) === 0
+      )
+        continue;
       if (used.some(([x, y]) => Math.abs(x - p[0]) < 150 && Math.abs(y - p[1]) < 19)) continue;
       used.push([p[0], p[1]]);
       g.lineWidth = 3.5;

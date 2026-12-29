@@ -1,6 +1,6 @@
 # IR Angio Suite Simulator
 
-A free, browser-based, controller-first interventional radiology simulator for medical students, residents and fellows: real devices with real sizes and compatibility rules, wires and catheters that behave like physical rods inside vessels, DSA and a movable C-arm, variant anatomy, and complications that come from your own technique.
+A free, browser-based, controller-first interventional radiology simulator for medical students, residents and fellows: 32 cases with steerable wires and catheters, fluoroscopy, DSA, roadmap and a movable C-arm, treatment tools, vital signs, and complications that come from your own technique.
 
 > **Educational simulation only.** This is not medical training, certification or medical advice, and it must not be used to plan or perform any procedure on a patient. Anatomy, devices and physiology are simplified models built from public sources and may be wrong. Device names are trademarks of their respective owners; this project is not affiliated with or endorsed by any manufacturer.
 
@@ -8,26 +8,17 @@ A free, browser-based, controller-first interventional radiology simulator for m
 
 [![CI](https://github.com/kishanasokan/ir-angio-sim/actions/workflows/ci.yml/badge.svg)](https://github.com/kishanasokan/ir-angio-sim/actions/workflows/ci.yml)
 
-Milestone **M1 (foundations)** is done. The device sandbox is playable in the browser:
+The **case suite** is playable, with a controller or with keyboard and mouse:
 
-- a wire and a 5F catheter, modeled as Cosserat rods, in three test phantoms
-- a fluoroscopy-style view with pulsed frames, last-image hold, a contrast puff and a roadmap outline, plus a 3D view
-- a HUD with the device stack, the resistance meter and the C-arm readouts
-- sandbox setup that blocks incompatible devices with the rule and its source
-- a device picker and a device inspector that shows every value's confidence and source
-- three autopilot demos, and full controller, keyboard and mouse control
+- 32 cases: GI, splenic, pelvic, renal, bronchial and postpartum bleeding; fibroid, prostate, genicular, varicocele, endoleak and pulmonary AVM embolization; TACE and Y-90; IVC filter placement and retrieval; iliac, SFA, renal and carotid disease; PE, limb ischemia and dialysis access; cerebral angiography, stroke, aneurysm and middle meningeal artery; TIPS, BRTO, adrenal vein sampling and transjugular biopsy
+- guided mode with hints and "Show me", or independent mode without them, and a scored debrief
+- a lightweight engine: devices slide along the vessels, and tip shape, rotation, support and force decide where they go
 
-Two gate items wait for the project's final stage, by the owner's choice: the hands-on test drive on a laptop (below) and the medical review of the placeholder values. [docs/HANDOFF.md](docs/HANDOFF.md) has the details, and [docs/M1-plan.md](docs/M1-plan.md) ends with the M1 summary.
+The teaching values are textbook-typical estimates that still need medical review: [docs/MEDICAL-REVIEW.md](docs/MEDICAL-REVIEW.md).
 
-| Milestone | What it delivers | Status |
-| --- | --- | --- |
-| M1 Foundations | Scaffold, data validator, device sandbox with three test phantoms | Done; the test drive and the placeholder review wait for the final stage |
-| M2 Core systems | Visceral anatomy, three-device stack, fluoro and DSA, flow network | Specs to write; groundwork in [docs/M2-notes.md](docs/M2-notes.md) |
-| M3 First slice | Upper GI bleed with GDA embolization, end to end | Planned |
-| M4 Second slice | Uterine fibroid embolization with particles and reflux | Planned |
-| M5 Launch set | At least 12 cases, local saves, public release | Planned |
+The **physics sandbox** from milestone M1 (rod physics, three test phantoms, 3D view, sourced device library) is still there as an extra.
 
-### Performance
+### Sandbox performance
 
 Physics cost from `npm run bench` (headless Node 24 on a Linux x64 build machine). The budget is 4 ms of physics per 16.7 ms frame:
 
@@ -40,13 +31,6 @@ At startup the app benchmarks the high tier at depth and picks the standard tier
 
 Perf overlay in phantom C with the wire and the 5F catheter (P in the sandbox): **to be measured on the owner's laptop at the final stage**, as FPS, physics ms per frame, tier, backend, browser and machine.
 
-## Build it with Claude Code
-
-1. Install Node.js 24 (see `.nvmrc`), Git and Claude Code.
-2. In a terminal, go to this folder and run `claude --permission-mode plan`.
-3. Follow the six sessions in [`prompts/M1-sessions.md`](prompts/M1-sessions.md): a plan, four build phases (A to D) and a final gate, each in a fresh conversation. [docs/HANDOFF.md](docs/HANDOFF.md) says where the build stands.
-4. When the gate passes: `npm ci && npm run dev`, open the local link in Chrome or Edge, and press **Watch a demo**.
-
 ## Run it
 
 ```sh
@@ -54,7 +38,7 @@ npm ci
 npm run dev
 ```
 
-Open the local link in Chrome or Edge, read the disclaimer, then **Enter sandbox** or **Watch a demo**.
+Open the local link in Chrome or Edge, read the disclaimer, then **Choose a case**. A link such as `#gda-bleed` opens a case directly.
 
 - Connect a controller and press any button (Xbox, DualSense and 8BitDo pads work), or use the keyboard and mouse. The start screen and the pause menu show both control maps.
 - In the sandbox: Y or C switches Cath and Control mode, LT or Space takes fluoro, RB or B opens the device picker, I opens the inspector, P the perf overlay, View or G the 3D view, and Menu or Esc pauses.

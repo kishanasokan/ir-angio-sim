@@ -27,7 +27,8 @@ export function flows(tree: Tree): Float64Array {
   const visit = (vessel: Vessel): number => {
     let q = bedFlow(vessel, tree);
     for (let i = vessel.start + vessel.count - 1; i >= vessel.start; i -= 1) {
-      for (const kid of tree.kids.get(i) ?? []) if (vessel.flow === kid.flow || kid.flow === 1) q += visit(kid);
+      for (const kid of tree.kids.get(i) ?? [])
+        if (vessel.flow === kid.flow || kid.flow === 1) q += visit(kid);
       q *= tree.open[i] ?? 1;
       out[i] = q;
     }
@@ -77,38 +78,51 @@ export function inject(tree: Tree, node: number, rate: number, now: number, wedg
       for (const j of onward(tree, i)) {
         const there = q[j] ?? 0;
         // Joining a larger stream dilutes; a push faster than the local flow carries on in proportion.
-        const joined = vesselOf(tree, j).flow === -1 ? clamp((Math.max(here, push)) / Math.max(there, 0.01), 0, 1) : 1;
+        const joined =
+          vesselOf(tree, j).flow === -1 ? clamp(Math.max(here, push) / Math.max(there, 0.01), 0, 1) : 1;
         const share = there / Math.max(here, 0.01);
         const flow = Math.max(there, push * Math.min(1, share), 0.02);
-        queue.push([j, t + ((area(j) * vesselOf(tree, j).spacing) / 1000) / flow, c * joined, push * Math.min(1, share)]);
+        queue.push([
+          j,
+          t + (area(j) * vesselOf(tree, j).spacing) / 1000 / flow,
+          c * joined,
+          push * Math.min(1, share),
+        ]);
       }
     }
   };
   const refluxed = rate > local * 1.05 && !wedged;
   spread(node, 0, clamp(rate / Math.max(local, rate * 0.95), 0, 1), rate);
   if (refluxed) {
-    // Back up the vessel against its flow, into whatever feeds it.
-    const vessel = vesselOf(tree, node);
+    // Back up the vessel against its flow, then into whatever feeds it.
+    let vessel = vesselOf(tree, node);
     let t = 0;
-    const extra = rate - local;
+    let extra = rate - local;
     const back: [number, number][] = [];
-    const upstream = vessel.flow === 1 ? -1 : 1;
     let i = node;
-    for (let k = 0; k < 40; k += 1) {
-      const next = i + upstream;
-      if (next < vessel.start || next >= vessel.start + vessel.count) break;
-      i = next;
+    for (let k = 0; k < 90 && t < 1.8; k += 1) {
+      const next = i + (vessel.flow === 1 ? -1 : 1);
+      if (next >= vessel.start + vessel.count) break;
+      if (next < vessel.start) {
+        if (vessel.root < 0) break;
+        // The part that spills into the parent runs on with the parent's own flow, and keeps climbing if it is strong enough.
+        const c = clamp(extra / Math.max(0.1, q[vessel.root] ?? 1), 0, 0.9);
+        extra -= (q[vessel.root] ?? 1) - (q[vessel.start] ?? 0);
+        spread(vessel.root, t, c, extra);
+        if (extra <= 0.2) break;
+        i = vessel.root;
+        vessel = vesselOf(tree, i);
+      } else i = next;
       t += (area(i) * vessel.spacing) / 1000 / extra;
-      if (t > 1.6) break;
       back.push([i, t]);
-      for (const kid of tree.kids.get(i) ?? []) if (kid.flow === 1) spread(kid.start, t, 0.9, extra * 0.4);
+      for (const kid of tree.kids.get(i) ?? [])
+        if (kid.flow === 1 && kid.start !== canon(tree, node)) spread(kid.start, t, 0.9, extra * 0.4);
     }
-    for (const [b, tb] of back) if (tb < (delay[b] ?? Infinity)) [delay[b], amount[b]] = [tb, 0.95];
-    if (vessel.flow === 1 && i === vessel.start && vessel.root >= 0 && t < 1.6) {
-      spread(vessel.root, t, clamp(extra / Math.max(0.1, q[vessel.root] ?? 1), 0, 0.9), extra);
-    }
+    for (const [b, tb] of back)
+      if (tb < (delay[b] ?? Infinity) || (amount[b] ?? 0) < 0.9) [delay[b], amount[b]] = [tb, 0.95];
   }
-  if (from !== node && (delay[from] ?? Infinity) > 0.05) [delay[from], amount[from]] = [0.05, amount[node] ?? 0];
+  if (from !== node && (delay[from] ?? Infinity) > 0.05)
+    [delay[from], amount[from]] = [0.05, amount[node] ?? 0];
   return { start: now, end: Infinity, rate, delay, amount, refluxed };
 }
 
@@ -140,7 +154,7 @@ export function stain(list: readonly Injection[], node: number, now: number): nu
     if (delay === Infinity) continue;
     const t = now - inj.start - delay - 0.5;
     if (t <= 0) continue;
-    const length = Math.min(4, (Math.min(inj.end, now) - inj.start));
+    const length = Math.min(4, Math.min(inj.end, now) - inj.start);
     const down = Math.exp(-Math.max(0, now - Math.min(inj.end, now) - delay) / 5);
     c = Math.max(c, (inj.amount[node] ?? 0) * ease(t / 1.8) * Math.min(1, 0.35 + length / 3) * down);
   }

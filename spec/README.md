@@ -1,5 +1,7 @@
 # Specification set
 
+> **History.** These specs describe the physics sandbox and the original milestone plan. The case suite in `src/suite/` replaced milestones M2 to M5; see [CLAUDE.md](../CLAUDE.md).
+
 The simulator is specified as 19 documents plus one build prompt per milestone. Each document keeps the bones of the original cath lab build guide: an exact stack, pure functions for simulation logic, one data source with real numbers, a suggested file structure, a named test list and a Done-when. Each spec is written just ahead of the build phase that needs it, so working code tests every document within weeks.
 
 ## Documents

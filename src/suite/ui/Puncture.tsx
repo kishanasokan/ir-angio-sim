@@ -1,16 +1,30 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { readGamepad } from '../../input/sources/gamepad';
 import { Button } from '../../ui/primitives';
 import type { CaseDef } from '../content/types';
 
 /** Ultrasound-guided puncture: center the needle over the vessel, advance to the lumen, see the flash. */
-export function Puncture({ def, onDone, onMiss }: { readonly def: CaseDef; readonly onDone: () => void; readonly onMiss: (text: string) => void }) {
+export function Puncture({
+  def,
+  onDone,
+  onMiss,
+}: {
+  readonly def: CaseDef;
+  readonly onDone: () => void;
+  readonly onMiss: (text: string) => void;
+}) {
   const canvas = useRef<HTMLCanvasElement>(null);
-  const state = useRef({ x: 0.32, depth: 0, done: 0, hit: '', keys: new Set<string>(), hold: { x: 0, y: 0 } });
+  const state = useRef({
+    x: 0.32,
+    depth: 0,
+    done: 0,
+    hit: '',
+    keys: new Set<string>(),
+    hold: { x: 0, y: 0 },
+  });
   const [message, setMessage] = useState('Center the needle over the target, then advance.');
   const [flash, setFlash] = useState(false);
   const vein = def.system === 'vein';
-  const finish = useCallback(onDone, [onDone]);
   useEffect(() => {
     const s = state.current;
     const el = canvas.current;
@@ -38,9 +52,24 @@ export function Puncture({ def, onDone, onMiss }: { readonly def: CaseDef; reado
       const ax = pad?.axes[0] ?? 0;
       const ay = pad?.axes[1] ?? 0;
       if (s.done === 0) {
-        s.x = Math.max(0.15, Math.min(0.85, s.x + (k('ArrowRight', 'KeyD') - k('ArrowLeft', 'KeyA') + s.hold.x + (Math.abs(ax) > 0.2 ? ax : 0)) * dt * 0.25));
+        s.x = Math.max(
+          0.15,
+          Math.min(
+            0.85,
+            s.x +
+              (k('ArrowRight', 'KeyD') - k('ArrowLeft', 'KeyA') + s.hold.x + (Math.abs(ax) > 0.2 ? ax : 0)) *
+                dt *
+                0.25,
+          ),
+        );
         // Pushing needs the needle to start above the skin each pass.
-        s.depth = Math.max(0, s.depth + (k('ArrowDown', 'KeyS') - k('ArrowUp', 'KeyW') + s.hold.y + (Math.abs(ay) > 0.2 ? ay : 0)) * dt * 0.28);
+        s.depth = Math.max(
+          0,
+          s.depth +
+            (k('ArrowDown', 'KeyS') - k('ArrowUp', 'KeyW') + s.hold.y + (Math.abs(ay) > 0.2 ? ay : 0)) *
+              dt *
+              0.28,
+        );
       }
       const press = Math.min(1, s.depth * 1.2);
       const t = now / 1000;
@@ -53,10 +82,20 @@ export function Puncture({ def, onDone, onMiss }: { readonly def: CaseDef; reado
         if (inside(good)) {
           s.done = now;
           setFlash(true);
-          setMessage(vein ? 'Dark venous return. Wire and sheath are in.' : 'Bright pulsatile flash. Wire and sheath are in.');
+          setMessage(
+            vein
+              ? 'Dark venous return. Wire and sheath are in.'
+              : 'Bright pulsatile flash. Wire and sheath are in.',
+          );
         } else if (inside(wrong)) {
-          onMiss(vein ? 'Punctured the artery instead of the vein.' : 'Punctured the vein instead of the artery.');
-          setMessage(vein ? 'Bright, pulsatile blood: that is the artery. Pull back and hold pressure.' : 'Dark, slow blood: that is the vein. Pull back and try again.');
+          onMiss(
+            vein ? 'Punctured the artery instead of the vein.' : 'Punctured the vein instead of the artery.',
+          );
+          setMessage(
+            vein
+              ? 'Bright, pulsatile blood: that is the artery. Pull back and hold pressure.'
+              : 'Dark, slow blood: that is the vein. Pull back and try again.',
+          );
           s.depth = 0;
         } else if (tip.y > 0.8) {
           setMessage('Too deep: you passed the vessel. Pull back and center first.');
@@ -70,7 +109,12 @@ export function Puncture({ def, onDone, onMiss }: { readonly def: CaseDef; reado
         g.fillStyle = `rgba(${v},${v},${v + 4},.55)`;
         g.fillRect(a * W, b * H, 2 + c * 7, 1.4);
       }
-      for (const [y, a] of [[0.1, 0.35], [0.24, 0.2], [0.33, 0.28], [0.72, 0.18]] as const) {
+      for (const [y, a] of [
+        [0.1, 0.35],
+        [0.24, 0.2],
+        [0.33, 0.28],
+        [0.72, 0.18],
+      ] as const) {
         g.strokeStyle = `rgba(200,205,210,${a})`;
         g.lineWidth = 3;
         g.beginPath();
@@ -104,7 +148,7 @@ export function Puncture({ def, onDone, onMiss }: { readonly def: CaseDef; reado
       g.setLineDash([]);
       if (s.done > 0 && now - s.done > 1100) {
         cancelAnimationFrame(frame);
-        finish();
+        onDone();
       }
     };
     frame = requestAnimationFrame(loop);
@@ -113,7 +157,7 @@ export function Puncture({ def, onDone, onMiss }: { readonly def: CaseDef; reado
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [finish, onMiss, vein]);
+  }, [onDone, onMiss, vein]);
   const hold = (x: number, y: number) => ({
     onPointerDown: () => (state.current.hold = { x, y }),
     onPointerUp: () => (state.current.hold = { x: 0, y: 0 }),
@@ -124,16 +168,25 @@ export function Puncture({ def, onDone, onMiss }: { readonly def: CaseDef; reado
       <div className="w-full max-w-xl">
         <h1 className="text-xl font-semibold">Access: {def.access.label}</h1>
         <p className="mt-1 text-sm leading-relaxed text-ink-300">
-          {vein ? 'Target the vein: larger, thin-walled, flattens with pressure.' : 'Target the artery: round, thick-walled, pulsing. The vein beside it flattens with pressure.'} Arrow keys or left stick.
+          {vein
+            ? 'Target the vein: larger, thin-walled, flattens with pressure.'
+            : 'Target the artery: round, thick-walled, pulsing. The vein beside it flattens with pressure.'}{' '}
+          Arrow keys or left stick.
         </p>
         <canvas ref={canvas} width={560} height={420} className="mt-4 w-full rounded-xl bg-black" />
-        <p role="status" className={`mt-3 min-h-10 text-sm ${flash ? 'text-emerald-300' : 'text-ink-100'}`}>{message}</p>
+        <p role="status" className={`mt-3 min-h-10 text-sm ${flash ? 'text-emerald-300' : 'text-ink-100'}`}>
+          {message}
+        </p>
         <div className="flex flex-wrap gap-2">
           <Button {...hold(-1, 0)}>Left</Button>
           <Button {...hold(1, 0)}>Right</Button>
-          <Button variant="primary" {...hold(0, 1)}>Hold to advance</Button>
+          <Button variant="primary" {...hold(0, 1)}>
+            Hold to advance
+          </Button>
           <Button {...hold(0, -1)}>Pull back</Button>
-          <Button variant="ghost" className="ml-auto" data-testid="skip-access" onClick={finish}>Skip to the sheath</Button>
+          <Button variant="ghost" className="ml-auto" data-testid="skip-access" onClick={onDone}>
+            Skip to the sheath
+          </Button>
         </div>
       </div>
     </main>

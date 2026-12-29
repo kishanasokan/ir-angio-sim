@@ -2,24 +2,81 @@ import { ARTERIES, VEINS, type VesselDef } from '../content/anatomy';
 import { FEEL, device, tool, type ToolDef, type ToolKind } from '../content/devices';
 import type { CaseDef, Lesion, Step, Target } from '../content/types';
 import { concentration, flows, inject, type Injection } from './flow';
-import { aims, indexAt, leader, makeNav, makeUnit, nodeOf, push, relax, rotate, steerAngle, type Nav, type NavEvent } from './nav';
+import {
+  aims,
+  indexAt,
+  leader,
+  makeNav,
+  makeUnit,
+  nodeOf,
+  push,
+  relax,
+  rotate,
+  steerAngle,
+  type Nav,
+  type NavEvent,
+} from './nav';
 import { buildTree, clamp, downstream, fraction, need, nodeAt, vesselOf, type Tree } from './tree';
 
 /** One case in play: devices, blood, contrast, treatment, the patient and the score. Pure: no DOM, clock or random. */
 
 export interface Controls {
   /** -1 to 1: push and rotate the outer and inner device of the active pair. */
-  outer: number; outerTurn: number; inner: number; innerTurn: number;
-  fluoro: boolean; inject: boolean; dsa: boolean; act: boolean; fine: boolean;
+  outer: number;
+  outerTurn: number;
+  inner: number;
+  innerTurn: number;
+  fluoro: boolean;
+  inject: boolean;
+  dsa: boolean;
+  act: boolean;
+  fine: boolean;
   /** C-arm: degrees/s fractions, and table pan. */
-  rao: number; cranial: number; panX: number; panZ: number;
+  rao: number;
+  cranial: number;
+  panX: number;
+  panZ: number;
 }
-export const IDLE: Controls = { outer: 0, outerTurn: 0, inner: 0, innerTurn: 0, fluoro: false, inject: false, dsa: false, act: false, fine: false, rao: 0, cranial: 0, panX: 0, panZ: 0 };
+export const IDLE: Controls = {
+  outer: 0,
+  outerTurn: 0,
+  inner: 0,
+  innerTurn: 0,
+  fluoro: false,
+  inject: false,
+  dsa: false,
+  act: false,
+  fine: false,
+  rao: 0,
+  cranial: 0,
+  panX: 0,
+  panZ: 0,
+};
 
-export interface Note { id: number; time: number; kind: 'info' | 'good' | 'warn' | 'bad'; text: string }
-export interface Mistake { text: string; points: number }
-export interface Embolus { node: number; size: number; kind: ToolKind; seed: number }
-export interface Run { start: number; end: number; vessel: string; node: number; rao: number; cranial: number }
+export interface Note {
+  id: number;
+  time: number;
+  kind: 'info' | 'good' | 'warn' | 'bad';
+  text: string;
+}
+export interface Mistake {
+  text: string;
+  points: number;
+}
+export interface Embolus {
+  node: number;
+  size: number;
+  kind: ToolKind;
+  seed: number;
+}
+export interface Run {
+  start: number;
+  end: number;
+  vessel: string;
+  node: number;
+  rao: number;
+  cranial: number;
+}
 
 export interface Sim {
   readonly def: CaseDef;
@@ -54,7 +111,9 @@ export interface Sim {
   fluoroTime: number;
   dose: number;
   view: { rao: number; cranial: number; x: number; z: number; fov: number; follow: boolean };
-  hr: number; sbp: number; spo2: number;
+  hr: number;
+  sbp: number;
+  spo2: number;
   bare: number;
   strain: number;
   notes: Note[];
@@ -69,7 +128,10 @@ export interface Sim {
 
 function definitions(def: CaseDef): VesselDef[] {
   const base = def.system === 'artery' ? ARTERIES : VEINS;
-  return [...base.filter((v) => (v.sex === undefined || v.sex === def.sex) && !(def.omit ?? []).includes(v.id)), ...(def.add ?? [])];
+  return [
+    ...base.filter((v) => (v.sex === undefined || v.sex === def.sex) && !(def.omit ?? []).includes(v.id)),
+    ...(def.add ?? []),
+  ];
 }
 
 export const lesionNodes = (tree: Tree, l: { vessel: string; at: number; length: number }): number[] => {
@@ -77,14 +139,16 @@ export const lesionNodes = (tree: Tree, l: { vessel: string; at: number; length:
   const c = nodeAt(v, l.at);
   const half = Math.max(1, Math.round(l.length / v.spacing / 2));
   const out: number[] = [];
-  for (let i = Math.max(v.start + 1, c - half); i <= Math.min(v.start + v.count - 1, c + half); i += 1) out.push(i);
+  for (let i = Math.max(v.start + 1, c - half); i <= Math.min(v.start + v.count - 1, c + half); i += 1)
+    out.push(i);
   return out;
 };
 
 export function createSim(def: CaseDef, guided: boolean): Sim {
   const tree = buildTree(definitions(def));
   for (const l of def.lesions) {
-    if (l.kind === 'stenosis') for (const i of lesionNodes(tree, l)) tree.r[i] = (tree.r0[i] ?? 1) * l.residual;
+    if (l.kind === 'stenosis')
+      for (const i of lesionNodes(tree, l)) tree.r[i] = (tree.r0[i] ?? 1) * l.residual;
     if (l.kind === 'clot') for (const i of lesionNodes(tree, l)) tree.open[i] = 0.02;
   }
   for (const id of def.closed ?? []) {
@@ -95,14 +159,52 @@ export function createSim(def: CaseDef, guided: boolean): Sim {
   const start = nodeAt(v, def.access.at);
   const nav = makeNav(tree, start, def.access.toward === 'root' ? start - 1 : start + 1, def.stack);
   const sim: Sim = {
-    def, guided, tree, nav, time: 0, pair: Math.max(0, def.stack.length - 2), locked: false, injections: [], hand: null, run: null, runs: [],
-    tool: null, size: 0, rail: null, acting: 0, pressure: 0, done: new Map(), emboli: [], placed: [], pool: def.lesions.map(() => 0),
-    lost: def.lost ?? 0, given: 0, sedation: 0, heparin: false, nitro: 0, contrast: 0, fluoroTime: 0, dose: 0,
-    view: { rao: 0, cranial: 0, x: 0, z: 0, fov: 300, follow: true }, hr: def.vitals.hr, sbp: def.vitals.sbp, spo2: def.vitals.spo2,
-    bare: 0, strain: 0, notes: [], mistakes: [], step: 0, treatedAt: 0, over: null, overReason: '', readings: [], seq: 0,
+    def,
+    guided,
+    tree,
+    nav,
+    time: 0,
+    pair: Math.max(0, def.stack.length - 2),
+    locked: false,
+    injections: [],
+    hand: null,
+    run: null,
+    runs: [],
+    tool: null,
+    size: 0,
+    rail: null,
+    acting: 0,
+    pressure: 0,
+    done: new Map(),
+    emboli: [],
+    placed: [],
+    pool: def.lesions.map(() => 0),
+    lost: def.lost ?? 0,
+    given: 0,
+    sedation: 0,
+    heparin: false,
+    nitro: 0,
+    contrast: 0,
+    fluoroTime: 0,
+    dose: 0,
+    view: { rao: 0, cranial: 0, x: 0, z: 0, fov: 300, follow: true },
+    hr: def.vitals.hr,
+    sbp: def.vitals.sbp,
+    spo2: def.vitals.spo2,
+    bare: 0,
+    strain: 0,
+    notes: [],
+    mistakes: [],
+    step: 0,
+    treatedAt: 0,
+    over: null,
+    overReason: '',
+    readings: [],
+    seq: 0,
   };
   const caught = def.targets.find((t) => t.tools.includes('snare'));
-  if (caught) sim.placed.push({ node: nodeAt(need(tree, caught.vessel), caught.at[1]), kind: 'filter', radius: 11 });
+  if (caught)
+    sim.placed.push({ node: nodeAt(need(tree, caught.vessel), caught.at[1]), kind: 'filter', radius: 11 });
   const tip = tree.pos[nodeOf(nav, leader(nav).depth)];
   if (tip) [sim.view.x, sim.view.z] = [tip[0], tip[2]];
   return sim;
@@ -137,7 +239,8 @@ export const targetOf = (sim: Sim, id: string): Target => {
   if (t === undefined) throw new Error(`No target ${id}`);
   return t;
 };
-export const isDone = (sim: Sim, id: string): boolean => (sim.done.get(id) ?? 0) >= targetOf(sim, id).need - 1e-6;
+export const isDone = (sim: Sim, id: string): boolean =>
+  (sim.done.get(id) ?? 0) >= targetOf(sim, id).need - 1e-6;
 
 /** How much a bleeding lesion still bleeds, 0 to 1. */
 export function bleeding(sim: Sim, l: Lesion): number {
@@ -159,28 +262,40 @@ export function exchange(sim: Sim, slot: 'catheter' | 'micro' | 'wire', id: stri
   if (slot === 'wire' && id !== null) {
     const next = device(id);
     const holder = units[units.length - 2] ?? cath;
-    if (next.od > (holder.def.lumen ?? 1) + 1e-6) return note(sim, 'warn', `${next.name} does not fit ${holder.def.name} (${holder.def.lumen} mm lumen).`);
+    if (next.od > (holder.def.lumen ?? 1) + 1e-6)
+      return note(
+        sim,
+        'warn',
+        `${next.name} does not fit ${holder.def.name} (${holder.def.lumen} mm lumen).`,
+      );
     // The new wire goes up inside the catheter; the catheter holds position.
     units[units.length - 1] = makeUnit(id, holder.depth);
     push(sim.nav, units.length - 1, -0.01, []);
   } else if (slot === 'catheter' && id !== null) {
     const next = device(id);
     if ((next.lumen ?? 0) < w.def.od) return note(sim, 'warn', `${next.name} does not take ${w.def.name}.`);
-    if (units.length > 2) return note(sim, 'warn', 'Remove the microcatheter before exchanging the catheter.');
+    if (units.length > 2)
+      return note(sim, 'warn', 'Remove the microcatheter before exchanging the catheter.');
     const overWire = w.depth - cath.depth > 30;
-    if (next.od > 3 && w.def.stiff < 2) return note(sim, 'warn', `${next.name} needs a stiff rail wire (Amplatz) across the target first.`);
+    if (next.od > 3 && w.def.stiff < 2)
+      return note(sim, 'warn', `${next.name} needs a stiff rail wire (Amplatz) across the target first.`);
     const depth = overWire ? cath.depth : FEEL.sheath;
     units[0] = makeUnit(id, depth);
     if (!overWire) w.depth = FEEL.sheath;
     push(sim.nav, 1, -0.01, []);
-    if (!overWire) note(sim, 'info', 'Exchanged without a wire ahead, so the catheter starts again at the sheath.');
+    if (!overWire)
+      note(sim, 'info', 'Exchanged without a wire ahead, so the catheter starts again at the sheath.');
   } else if (slot === 'micro') {
     const has = units.length > 2;
     if (id !== null && !has) {
       if (cath.def.role !== 'catheter') return;
       units.splice(1, 1, makeUnit(id, cath.depth), makeUnit('gt', cath.depth));
       sim.pair = 1;
-      note(sim, 'info', 'Microcatheter and 0.016" microwire loaded through the catheter. The sticks now drive that pair.');
+      note(
+        sim,
+        'info',
+        'Microcatheter and 0.016" microwire loaded through the catheter. The sticks now drive that pair.',
+      );
     } else if (id === null && has) {
       units.splice(1, 2, makeUnit('glide', cath.depth));
       sim.pair = 0;
@@ -196,11 +311,16 @@ export function nextPair(sim: Sim): void {
 
 // ---------------------------------------------------------------- treatment
 
-export interface Fit { ok: boolean; text: string }
+export interface Fit {
+  ok: boolean;
+  text: string;
+}
 /** Vessel diameter where the tool would work, mm. */
 export function landing(sim: Sim): { node: number; diameter: number } {
   const node = sim.rail === null ? workNode(sim) : nodeOf(sim.nav, sim.rail);
-  const lesion = sim.def.targets.find((t) => t.vessel === vesselOf(sim.tree, node).def.id && t.size !== undefined);
+  const lesion = sim.def.targets.find(
+    (t) => t.vessel === vesselOf(sim.tree, node).def.id && t.size !== undefined,
+  );
   return { node, diameter: lesion?.size ?? (sim.tree.r0[node] ?? 1) * 2 };
 }
 
@@ -208,14 +328,27 @@ export function landing(sim: Sim): { node: number; diameter: number } {
 export function canUse(sim: Sim, t: ToolDef): Fit {
   const tube = working(sim);
   const w = wire(sim);
-  if (t.via === 'micro' && tube.def.role !== 'micro' && t.kind !== 'stentriever') return { ok: false, text: `${t.name} goes through a microcatheter. Add one first.` };
-  if (t.via === 'cath' && tube.def.role !== 'catheter') return { ok: false, text: `${t.name} goes through the 5F or larger catheter. Take the microcatheter out first.` };
-  if (t.kind === 'plug' && (tube.def.lumen ?? 0) < 0.9) return { ok: false, text: 'The plug needs a 0.038" lumen catheter.' };
-  if (t.kind === 'aspirate' && (tube.def.lumen ?? 0) < 1.5) return { ok: false, text: `${tube.def.name} is too small to aspirate clot. Exchange for an aspiration or guide catheter.` };
-  if (t.via === 'wire' && tube.def.role === 'micro') return { ok: false, text: 'Balloons and stents run over the wire: take the microcatheter out first.' };
+  if (t.via === 'micro' && tube.def.role !== 'micro' && t.kind !== 'stentriever')
+    return { ok: false, text: `${t.name} goes through a microcatheter. Add one first.` };
+  if (t.via === 'cath' && tube.def.role !== 'catheter')
+    return {
+      ok: false,
+      text: `${t.name} goes through the 5F or larger catheter. Take the microcatheter out first.`,
+    };
+  if (t.kind === 'plug' && (tube.def.lumen ?? 0) < 0.9)
+    return { ok: false, text: 'The plug needs a 0.038" lumen catheter.' };
+  if (t.kind === 'aspirate' && (tube.def.lumen ?? 0) < 1.5)
+    return {
+      ok: false,
+      text: `${tube.def.name} is too small to aspirate clot. Exchange for an aspiration or guide catheter.`,
+    };
+  if (t.via === 'wire' && tube.def.role === 'micro')
+    return { ok: false, text: 'Balloons and stents run over the wire: take the microcatheter out first.' };
   if (t.via === 'wire' && sim.rail === null) return { ok: true, text: '' };
-  if (t.via === 'wire' && w.depth < (sim.rail ?? 0) + 8) return { ok: false, text: 'Cross the lesion with the wire first: this device runs over it.' };
-  if (t.via !== 'wire' && w.depth > tube.depth + 6) return { ok: false, text: 'Pull the wire back into the catheter first.' };
+  if (t.via === 'wire' && w.depth < (sim.rail ?? 0) + 8)
+    return { ok: false, text: 'Cross the lesion with the wire first: this device runs over it.' };
+  if (t.via !== 'wire' && w.depth > tube.depth + 6)
+    return { ok: false, text: 'Pull the wire back into the catheter first.' };
   return { ok: true, text: '' };
 }
 
@@ -249,32 +382,62 @@ function finishUnit(sim: Sim, kind: ToolKind): void {
   const t = tool(kind);
   const { node, diameter } = landing(sim);
   const vessel = vesselOf(sim.tree, node);
-  const hit = sim.def.targets.find((x) => x.tools.includes(kind) && inTarget(sim, x, node) && !isDone(sim, x.id));
+  const hit = sim.def.targets.find(
+    (x) => x.tools.includes(kind) && inTarget(sim, x, node) && !isDone(sim, x.id),
+  );
   const finished = sim.def.targets.find((x) => x.tools.includes(kind) && inTarget(sim, x, node));
-  const embolic = ['coil', 'plug', 'gelfoam', 'particles', 'chemo', 'y90', 'liquid', 'sclerosant'].includes(kind);
+  const embolic = ['coil', 'plug', 'gelfoam', 'particles', 'chemo', 'y90', 'liquid', 'sclerosant'].includes(
+    kind,
+  );
   if (t.sizes && t.fit) {
     const ratio = sim.size / diameter;
     if (ratio < t.fit[0]) {
       if (embolic) {
-        mistake(sim, `Undersized ${t.name.toLowerCase()} (${sim.size} mm in a ${diameter.toFixed(1)} mm vessel) migrated downstream.`, 8);
+        mistake(
+          sim,
+          `Undersized ${t.name.toLowerCase()} (${sim.size} mm in a ${diameter.toFixed(1)} mm vessel) migrated downstream.`,
+          8,
+        );
         sim.emboli.push({ node: vessel.start + vessel.count - 1, size: sim.size, kind, seed: sim.seq });
-      } else note(sim, 'warn', `${sim.size} mm is small for a ${diameter.toFixed(1)} mm vessel: it does not appose the wall.`);
+      } else
+        note(
+          sim,
+          'warn',
+          `${sim.size} mm is small for a ${diameter.toFixed(1)} mm vessel: it does not appose the wall.`,
+        );
       return;
     }
     if (ratio > t.fit[1]) {
-      if (embolic) return note(sim, 'warn', `${sim.size} mm is too large for this ${diameter.toFixed(1)} mm vessel: it will not form. Choose a smaller one.`);
-      mistake(sim, `Oversized ${t.name.toLowerCase()} (${sim.size} mm in a ${diameter.toFixed(1)} mm vessel) dissected the wall.`, 15);
+      if (embolic)
+        return note(
+          sim,
+          'warn',
+          `${sim.size} mm is too large for this ${diameter.toFixed(1)} mm vessel: it will not form. Choose a smaller one.`,
+        );
+      mistake(
+        sim,
+        `Oversized ${t.name.toLowerCase()} (${sim.size} mm in a ${diameter.toFixed(1)} mm vessel) dissected the wall.`,
+        15,
+      );
       return;
     }
   }
   if (hit?.after && !isDone(sim, hit.after.target)) return mistake(sim, hit.after.else, 12);
   if (embolic) embolize(sim, t, node, hit, finished);
   if (!hit) {
-    if (!embolic) note(sim, 'warn', finished ? `${finished.label} is already treated.` : `Nothing to treat with this here (${vessel.def.name}).`);
+    if (!embolic)
+      note(
+        sim,
+        'warn',
+        finished
+          ? `${finished.label} is already treated.`
+          : `Nothing to treat with this here (${vessel.def.name}).`,
+      );
     return;
   }
   if (hit.face === 'anterior' && facingError(sim) > 0.7) {
-    if (kind === 'needle') mistake(sim, 'The needle passed away from the portal vein. Turn the tip anterior and try again.', 4);
+    if (kind === 'needle')
+      mistake(sim, 'The needle passed away from the portal vein. Turn the tip anterior and try again.', 4);
     else mistake(sim, 'The core was taken toward the capsule. Turn the tip anterior.', 6);
     return;
   }
@@ -282,7 +445,8 @@ function finishUnit(sim: Sim, kind: ToolKind): void {
   sim.done = new Map(sim.done).set(hit.id, count);
   sim.treatedAt = sim.time;
   if (!embolic) sim.placed.push({ node, kind, radius: (t.sizes ? sim.size : diameter) / 2 });
-  if (kind === 'balloon' || kind === 'stent' || kind === 'covered' || kind === 'carotid') openLesion(sim, hit.id, kind === 'balloon' ? 0.85 : 1);
+  if (kind === 'balloon' || kind === 'stent' || kind === 'covered' || kind === 'carotid')
+    openLesion(sim, hit.id, kind === 'balloon' ? 0.85 : 1);
   if (kind === 'aspirate' || kind === 'stentriever') if (isDone(sim, hit.id)) openLesion(sim, hit.id, 1);
   if (kind === 'needle') {
     for (const id of sim.def.closed ?? []) {
@@ -306,20 +470,39 @@ function openLesion(sim: Sim, id: string, gain: number): void {
   }
 }
 
-function embolize(sim: Sim, t: ToolDef, node: number, hit: Target | undefined, finished: Target | undefined): void {
+function embolize(
+  sim: Sim,
+  t: ToolDef,
+  node: number,
+  hit: Target | undefined,
+  finished: Target | undefined,
+): void {
   const vessel = vesselOf(sim.tree, node);
   sim.emboli.push({ node, size: t.sizes ? sim.size : 1, kind: t.kind, seed: sim.seq + sim.emboli.length });
   const reach = downstream(sim.tree, node);
-  if (!t.drifts) reach.forEach((id) => { if (id !== vessel.def.id && !nodeFeeds(sim, node, id)) reach.delete(id); });
+  if (!t.drifts)
+    reach.forEach((id) => {
+      if (id !== vessel.def.id && !nodeFeeds(sim, node, id)) reach.delete(id);
+    });
   for (const [id, harm] of Object.entries(sim.def.protect)) {
     if (reach.has(id) && !(hit ?? finished)?.also?.includes(id)) {
-      mistake(sim, `Non-target embolization of the ${need(sim.tree, id).def.name.toLowerCase()}: ${harm}`, 40);
+      mistake(
+        sim,
+        `Non-target embolization of the ${need(sim.tree, id).def.name.toLowerCase()}: ${harm}`,
+        40,
+      );
       if (/stroke|paralysis|death/i.test(harm)) fail(sim, `Non-target embolization: ${harm}`);
     }
   }
   if (!hit) {
-    if (finished && t.drifts) mistake(sim, `Kept injecting after stasis in the ${vessel.def.name.toLowerCase()}: the embolic refluxed.`, 12);
-    else if (!finished) mistake(sim, `Embolized the ${vessel.def.name.toLowerCase()}, which was not a target.`, 10);
+    if (finished && t.drifts)
+      mistake(
+        sim,
+        `Kept injecting after stasis in the ${vessel.def.name.toLowerCase()}: the embolic refluxed.`,
+        12,
+      );
+    else if (!finished)
+      mistake(sim, `Embolized the ${vessel.def.name.toLowerCase()}, which was not a target.`, 10);
   }
   const goal = hit ?? finished;
   const units = goal?.need ?? 2;
@@ -380,7 +563,8 @@ export function give(sim: Sim, what: 'sedation' | 'heparin' | 'blood' | 'nitro')
   }
   if (what === 'heparin') {
     sim.heparin = true;
-    if (sim.def.lesions.some((l) => l.kind === 'bleed')) mistake(sim, 'Heparin given to a bleeding patient.', 15);
+    if (sim.def.lesions.some((l) => l.kind === 'bleed'))
+      mistake(sim, 'Heparin given to a bleeding patient.', 15);
     else note(sim, 'info', 'Heparin given.');
   }
   if (what === 'blood') {
@@ -429,8 +613,14 @@ function patient(sim: Sim, dt: number): void {
 
 export function powerRate(sim: Sim): number {
   const tube = working(sim);
-  const q = flows(sim.tree)[workNode(sim)] ?? 1;
-  return Math.min(tube.def.power ?? 4, Math.max(1, q * 1.25));
+  const node = workNode(sim);
+  const q = flows(sim.tree)[node] ?? 1;
+  const d = 2 * (sim.tree.r[node] ?? 1);
+  const limb = d >= FEEL.refluxFrom && d < FEEL.wide && vesselOf(sim.tree, node).flow === 1;
+  // A sheath or straight catheter in an iliac artery takes a faster injection than a selective one.
+  return limb
+    ? Math.min(12, Math.max(4, q * FEEL.refluxGain))
+    : Math.min(tube.def.power ?? 4, Math.max(1, q * 1.25));
 }
 
 export function advance(sim: Sim, c: Controls, dt: number): void {
@@ -438,7 +628,8 @@ export function advance(sim: Sim, c: Controls, dt: number): void {
   sim.time += dt;
   const { nav } = sim;
   const events: NavEvent[] = [];
-  const speed = FEEL.advance * (c.fine ? FEEL.fine : 1);
+  const wide = 2 * (sim.tree.r[tipNode(sim)] ?? 1) >= FEEL.wide ? FEEL.wideGain : 1;
+  const speed = FEEL.advance * (c.fine ? FEEL.fine : wide);
   const turn = FEEL.rotate * (c.fine ? FEEL.fine : 1);
   const move = (x: number) => Math.sign(x) * Math.min(1, Math.abs(x)) * speed * dt;
   const outer = sim.pair;
@@ -455,11 +646,18 @@ export function advance(sim: Sim, c: Controls, dt: number): void {
   relax(nav, dt);
   // An inner device never sits behind the tip of the one that holds it by more than the hub allows.
   for (const e of events) {
-    if (e.type === 'engaged') note(sim, 'good', `Tip engages the ${need(sim.tree, e.vessel).def.name.toLowerCase()}.`);
+    if (e.type === 'engaged')
+      note(sim, 'good', `Tip engages the ${need(sim.tree, e.vessel).def.name.toLowerCase()}.`);
     if (e.type === 'gave-way') {
       const u = nav.units[e.unit];
-      if (u?.def.role === 'wire') note(sim, 'warn', 'The wire buckled. Pull back, turn the tip and try again.');
-      else note(sim, 'warn', 'The catheter kicked back: it needs more wire beyond the corner, or a stiffer wire.');
+      if (u?.def.role === 'wire')
+        note(sim, 'warn', 'The wire buckled. Pull back, turn the tip and try again.');
+      else
+        note(
+          sim,
+          'warn',
+          'The catheter kicked back: it needs more wire beyond the corner, or a stiffer wire.',
+        );
     }
     if (e.type === 'wire-force') {
       sim.strain += dt;
@@ -479,7 +677,8 @@ export function advance(sim: Sim, c: Controls, dt: number): void {
   const pushing = (outer === nav.units.indexOf(lead) && c.outer > 0.1) || sim.locked;
   if (lead.def.role === 'catheter' && lead.def.power !== 20 && here * 2 < 7 && pushing && sim.rail === null) {
     sim.bare += move(Math.max(0, c.outer));
-    if (sim.bare > 22) note(sim, 'warn', 'You are advancing the catheter without a wire ahead. Lead with the wire.');
+    if (sim.bare > 22)
+      note(sim, 'warn', 'You are advancing the catheter without a wire ahead. Lead with the wire.');
     if (sim.bare > 60) mistake(sim, 'Catheter advanced without a wire and dissected the vessel.', 10);
   } else if (lead.def.role === 'wire') sim.bare = 0;
 
@@ -488,7 +687,14 @@ export function advance(sim: Sim, c: Controls, dt: number): void {
   const node = workNode(sim);
   const dsa = c.dsa;
   if (dsa && sim.run === null) {
-    sim.run = { start: sim.time, end: Infinity, vessel: vesselOf(sim.tree, node).def.id, node, rao: sim.view.rao, cranial: sim.view.cranial };
+    sim.run = {
+      start: sim.time,
+      end: Infinity,
+      vessel: vesselOf(sim.tree, node).def.id,
+      node,
+      rao: sim.view.rao,
+      cranial: sim.view.cranial,
+    };
     if (sim.hand) sim.hand.end = sim.time;
     sim.hand = inject(sim.tree, node, powerRate(sim), sim.time + 0.6);
   } else if (!dsa && sim.run !== null) {
@@ -497,13 +703,15 @@ export function advance(sim: Sim, c: Controls, dt: number): void {
     if (sim.hand) sim.hand.end = Math.min(sim.hand.end, sim.time);
     if (run.end - run.start > 1.5) sim.runs = [...sim.runs, run];
     sim.hand = null;
-  } else if (sim.run === null && c.inject && sim.hand === null) sim.hand = inject(sim.tree, node, tube.def.hand ?? 3, sim.time);
+  } else if (sim.run === null && c.inject && sim.hand === null)
+    sim.hand = inject(sim.tree, node, tube.def.hand ?? 3, sim.time);
   else if (sim.run === null && !c.inject && sim.hand !== null) {
     sim.hand.end = sim.time;
     sim.hand = null;
   }
   if (sim.hand && sim.time >= sim.hand.start) {
-    if (!sim.injections.includes(sim.hand)) sim.injections = [...sim.injections.filter((i) => sim.time - i.end < 25), sim.hand];
+    if (!sim.injections.includes(sim.hand))
+      sim.injections = [...sim.injections.filter((i) => sim.time - i.end < 25), sim.hand];
     // Power runs stop themselves after 3 seconds; keep filming for the late phase.
     if (sim.run && sim.time - sim.hand.start > 3) sim.hand.end = Math.min(sim.hand.end, sim.time);
     if (sim.hand.end >= sim.time) sim.contrast += sim.hand.rate * dt;
@@ -513,7 +721,8 @@ export function advance(sim: Sim, c: Controls, dt: number): void {
   const seen = c.fluoro || sim.run !== null;
   if (seen) sim.fluoroTime += dt;
   sim.dose += (sim.run ? 4.8 : c.fluoro ? 0.2 : 0) * dt;
-  if (!seen && (Math.abs(c.outer) > 0.3 || Math.abs(c.inner) > 0.3) && sim.time > 3) note(sim, 'info', 'You are moving devices without fluoro. Hold fluoro to see them.');
+  if (!seen && (Math.abs(c.outer) > 0.3 || Math.abs(c.inner) > 0.3) && sim.time > 3)
+    note(sim, 'info', 'You are moving devices without fluoro. Hold fluoro to see them.');
 
   const v = sim.view;
   v.rao = clamp(v.rao + c.rao * 40 * dt, -90, 90);
@@ -564,29 +773,78 @@ export function finish(sim: Sim): void {
 
 // ---------------------------------------------------------------- score
 
-export interface Score { total: number; grade: string; parts: { label: string; value: string; points: number; of: number }[]; success: boolean }
+export interface Score {
+  total: number;
+  grade: string;
+  parts: { label: string; value: string; points: number; of: number }[];
+  success: boolean;
+}
 export function score(sim: Sim): Score {
   const treated = sim.def.targets.filter((t) => isDone(sim, t.id)).length;
   const goals = Math.max(1, sim.def.targets.length);
   const runs = sim.def.steps.filter((s) => s.do === 'run');
   const last = sim.def.steps[sim.def.steps.length - 1];
   const checked = last?.do !== 'run' || stepDone(sim, last) || runs.length === 0;
-  const outcome = sim.over === 'failed' ? 0 : sim.def.targets.length === 0 ? (50 * sim.step) / sim.def.steps.length : (45 * treated) / goals + (checked ? 5 : 0);
+  const outcome =
+    sim.over === 'failed'
+      ? 0
+      : sim.def.targets.length === 0
+        ? (50 * sim.step) / sim.def.steps.length
+        : (45 * treated) / goals + (checked ? 5 : 0);
   const safety = Math.max(0, 25 - sim.mistakes.reduce((a, m) => a + m.points, 0));
-  const linear = (x: number, good: number, bad: number, of: number) => of * clamp((bad - x) / (bad - good), 0, 1);
+  const linear = (x: number, good: number, bad: number, of: number) =>
+    of * clamp((bad - x) / (bad - good), 0, 1);
   const time = linear(sim.time / 60, 8, 30, 10);
   const dose = linear(sim.dose, 150, 1500, 8);
   const contrast = linear(sim.contrast, 90, 300, 7);
   const total = Math.round(outcome + safety + (outcome > 0 ? time + dose + contrast : 0));
   const parts = [
-    { label: 'Treatment and outcome', value: sim.def.targets.length ? `${treated} of ${goals} targets` : `${sim.step} of ${sim.def.steps.length} steps`, points: Math.round(outcome), of: 50 },
-    { label: 'Safety', value: sim.mistakes.length === 0 ? 'No errors' : `${sim.mistakes.length} error${sim.mistakes.length > 1 ? 's' : ''}`, points: Math.round(safety), of: 25 },
-    { label: 'Time', value: `${(sim.time / 60).toFixed(1)} min`, points: Math.round(outcome > 0 ? time : 0), of: 10 },
-    { label: 'Radiation', value: `${Math.round(sim.dose)} mGy`, points: Math.round(outcome > 0 ? dose : 0), of: 8 },
-    { label: 'Contrast', value: `${Math.round(sim.contrast)} mL`, points: Math.round(outcome > 0 ? contrast : 0), of: 7 },
+    {
+      label: 'Treatment and outcome',
+      value: sim.def.targets.length
+        ? `${treated} of ${goals} targets`
+        : `${sim.step} of ${sim.def.steps.length} steps`,
+      points: Math.round(outcome),
+      of: 50,
+    },
+    {
+      label: 'Safety',
+      value:
+        sim.mistakes.length === 0
+          ? 'No errors'
+          : `${sim.mistakes.length} error${sim.mistakes.length > 1 ? 's' : ''}`,
+      points: Math.round(safety),
+      of: 25,
+    },
+    {
+      label: 'Time',
+      value: `${(sim.time / 60).toFixed(1)} min`,
+      points: Math.round(outcome > 0 ? time : 0),
+      of: 10,
+    },
+    {
+      label: 'Radiation',
+      value: `${Math.round(sim.dose)} mGy`,
+      points: Math.round(outcome > 0 ? dose : 0),
+      of: 8,
+    },
+    {
+      label: 'Contrast',
+      value: `${Math.round(sim.contrast)} mL`,
+      points: Math.round(outcome > 0 ? contrast : 0),
+      of: 7,
+    },
   ];
   const success = sim.over === 'done' && treated === sim.def.targets.length && outcome > 40;
-  const grade = !success ? 'Not finished' : total >= 90 ? 'Attending' : total >= 78 ? 'Fellow' : total >= 60 ? 'Resident' : 'Needs practice';
+  const grade = !success
+    ? 'Not finished'
+    : total >= 90
+      ? 'Attending'
+      : total >= 78
+        ? 'Fellow'
+        : total >= 60
+          ? 'Resident'
+          : 'Needs practice';
   return { total, grade, parts, success };
 }
 export { aims, indexAt };

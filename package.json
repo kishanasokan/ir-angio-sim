@@ -20,6 +20,8 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run validate-data && npm run typecheck && vite build",
+    "build:artifact": "BASE_PATH=./ vite build --outDir dist-artifact",
+    "review-list": "tsx scripts/review-list.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
