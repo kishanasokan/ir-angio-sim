@@ -52,10 +52,15 @@ export interface Nav {
   corners: Corner[];
   /** The ostium the tip has just left, so it does not hook again at once. */
   left: number;
-  /** Side of the vessel the band presses toward, one offset per route node. */
-  band: V3[];
-  bandV: V3[];
+  /** Where the device really lies: x, y, z every STEP mm from the puncture, a little past the leading tip. */
+  rod: Float64Array;
+  /** Points of `rod` in use. */
+  rodCount: number;
 }
+
+/** Spacing of the drawn device, mm, and the most points it can have. */
+const STEP = 3;
+const MOST = 700;
 
 export type NavEvent =
   | { type: 'engaged'; vessel: string }
@@ -81,12 +86,13 @@ export function makeNav(tree: Tree, start: number, second: number, devices: read
     turn: [],
     corners: [],
     left: -1,
-    band: [],
-    bandV: [],
+    rod: new Float64Array(MOST * 3),
+    rodCount: 0,
   };
   append(nav, canon(tree, start));
   append(nav, canon(tree, second));
   extend(nav, FEEL.sheath, true);
+  for (let k = 0; k < 60; k += 1) settle(nav, 1 / 30);
   return nav;
 }
 
@@ -112,13 +118,10 @@ function append(nav: Nav, node: number): void {
     nav.frame.push(unit(e));
     nav.turn.push(last(nav.turn) + Math.acos(clamp(dot(t, before), -1, 1)));
   }
-  nav.band.push([0, 0, 0]);
-  nav.bandV.push([0, 0, 0]);
 }
 
 function trimTo(nav: Nav, count: number): void {
-  for (const list of [nav.route, nav.arc, nav.frame, nav.turn, nav.band, nav.bandV])
-    list.length = Math.max(2, count);
+  for (const list of [nav.route, nav.arc, nav.frame, nav.turn]) list.length = Math.max(2, count);
   nav.corners = nav.corners.filter((c) => c.arc < last(nav.arc) - 0.5);
 }
 
@@ -280,8 +283,6 @@ export function aims(nav: Nav, ahead = 26, behind = 9): Aim[] {
     frame: [...nav.frame],
     turn: [...nav.turn],
     corners: [...nav.corners],
-    band: [...nav.band],
-    bandV: [...nav.bandV],
   };
   extend(probe, lead.depth + ahead, true);
   for (let i = Math.max(1, indexAt(probe, lead.depth - behind)); i < probe.route.length; i += 1) {
@@ -439,77 +440,153 @@ export function relax(nav: Nav, dt: number): void {
       u.tip += (lag - Math.sign(lag) * dead) * Math.min(1, dt * (9 / (1 + 0.25 * turn)));
     u.force *= Math.exp(-dt * 2.5);
   }
+  settle(nav, dt);
+}
+
+/** Free lumen around the centerline at an arc: a branch's first millimeters still lie inside its parent. */
+function roomAt(nav: Nav, i: number, od: number): number {
+  const { tree } = nav;
+  const node = nav.route[i] ?? 0;
+  const r = tree.r[node] ?? 1;
+  const vessel = vesselOf(tree, node);
+  let room = r;
+  if (vessel.root >= 0) {
+    const inside = (tree.r[vessel.root] ?? 0) - (node - vessel.start) * vessel.spacing;
+    if (inside > 0) room = Math.max(r, inside);
+  }
+  return Math.max(0.12, room - od / 2 - 0.15);
+}
+
+/**
+ * The device as a springy rod: every stretch relaxes toward the straightest line its neighbors allow, load bows it
+ * outward, and the lumen holds it in. Coarse strides first, so a whole aorta's worth settles in a few steps. The free
+ * tip then takes its own preshaped curve, turned by the hub.
+ */
+function settle(nav: Nav, dt: number): void {
+  const q = nav.rod;
   const lead = leader(nav);
-  const load = clamp(lead.slack / FEEL.giveWay, 0, 1);
-  const n = nav.route.length;
-  const stiffness = 0.35 + 0.25 * Math.min(1.2, Math.max(...nav.units.map((u) => u.def.stiff)) / 2);
-  for (let i = 1; i + 1 < n; i += 1) {
-    const p = at(nav.tree, nav.route[i] ?? 0);
-    const a = at(nav.tree, nav.route[i - 1] ?? 0);
-    const b = at(nav.tree, nav.route[i + 1] ?? 0);
-    const t = unit(sub(b, a));
-    const band = nav.band[i] ?? [0, 0, 0];
-    const ba = nav.band[i - 1] ?? [0, 0, 0];
-    const bb = nav.band[i + 1] ?? [0, 0, 0];
-    // Where a stiff rod would lie between its neighbors; pushing presses it to the outside of the bend.
-    const goal: V3 = [0, 1, 2].map(
-      (k) => ((a[k] ?? 0) + (ba[k] ?? 0) + (b[k] ?? 0) + (bb[k] ?? 0)) / 2 - (p[k] ?? 0),
-    ) as V3;
-    const bow = mad(p, mad(a, sub(b, a), 0.5), -1);
-    let want = mad(goal, bow, load * 6);
-    want = mad(want, t, -dot(want, t));
-    const room = Math.max(0, (nav.tree.r[nav.route[i] ?? 0] ?? 1) - 0.9);
-    const size = len(want);
-    if (size > room) want = mad([0, 0, 0], want, room / size);
-    const v = nav.bandV[i] ?? [0, 0, 0];
-    for (const k of [0, 1, 2] as const) {
-      v[k] = (v[k] + (want[k] - band[k]) * stiffness * 900 * dt) * Math.exp(-dt * 28);
-      band[k] += v[k] * dt;
+  const end = last(nav.arc);
+  const count = Math.min(MOST, Math.ceil(lead.depth / STEP) + 2);
+  const wide = Math.max(...nav.units.map((u) => u.def.od));
+  const center = (k: number): { p: V3; t: V3; i: number } => pointAt(nav, Math.min(k * STEP, end));
+  for (let k = nav.rodCount; k < count; k += 1) {
+    // New length starts where the tip was heading, so it slides into place instead of jumping.
+    const { p } = center(k);
+    for (let a = 0; a < 3; a += 1) {
+      const heading = k > 1 ? 2 * (q[(k - 1) * 3 + a] ?? 0) - (q[(k - 2) * 3 + a] ?? 0) : (p[a] ?? 0);
+      q[k * 3 + a] = nav.rodCount === 0 ? (p[a] ?? 0) : heading;
     }
-    const now = len(band);
-    if (now > room && now > 0) for (const k of [0, 1, 2] as const) band[k] *= room / now;
+  }
+  nav.rodCount = count;
+  // Only what sticks out of the next device outward is free to take its own shape.
+  const outer = nav.units[nav.units.indexOf(lead) - 1];
+  const bare = outer === undefined ? lead.def.curve : Math.max(4, lead.depth - outer.depth);
+  const curve = Math.min(lead.def.curve, lead.depth - 10, bare);
+  const base = Math.max(3, Math.floor((lead.depth - curve) / STEP));
+  const hold: { p: V3; t: V3; room: number }[] = [];
+  for (let k = 0; k <= base && k < count; k += 1) {
+    const { p, i } = center(k);
+    // Across a corner the rod may cut inward, so "along" is the chord between the neighbors.
+    const t = unit(sub(center(k + 1).p, center(Math.max(0, k - 1)).p));
+    hold.push({ p, t, room: roomAt(nav, i, wide) });
+  }
+  const keep = (k: number, x: number, y: number, z: number): void => {
+    const h = hold[k];
+    if (!h) return;
+    let [dx, dy, dz] = [x - h.p[0], y - h.p[1], z - h.p[2]];
+    const along = dx * h.t[0] + dy * h.t[1] + dz * h.t[2];
+    dx -= along * h.t[0];
+    dy -= along * h.t[1];
+    dz -= along * h.t[2];
+    const off = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    const s = off > h.room ? h.room / off : 1;
+    q[k * 3] = h.p[0] + dx * s;
+    q[k * 3 + 1] = h.p[1] + dy * s;
+    q[k * 3 + 2] = h.p[2] + dz * s;
+  };
+  const load = clamp(lead.slack / FEEL.giveWay - 0.2, 0, 1) * 0.9;
+  const ease = 1 - Math.exp(-dt * 40);
+  for (const s of [8, 4, 2, 2, 1, 1, 1, 1]) {
+    for (let k = 2; k < hold.length; k += 1) {
+      const goal = [0, 0, 0];
+      const past = k - 2 * s < 0 ? 0 : k - 2 * s;
+      const far = k + 2 * s;
+      for (let a = 0; a < 3; a += 1) {
+        const here = q[k * 3 + a] ?? 0;
+        const before = q[Math.max(0, k - s) * 3 + a] ?? 0;
+        let g: number;
+        if (k + s >= hold.length) g = k - s < 1 ? here : 2 * before - (q[past * 3 + a] ?? 0);
+        else {
+          const after = q[(k + s) * 3 + a] ?? 0;
+          if (k - 2 * s < 0 || far >= hold.length) g = k - s < 0 ? here : (before + after) / 2;
+          else g = (4 * (before + after) - (q[past * 3 + a] ?? 0) - (q[far * 3 + a] ?? 0)) / 6;
+          if (s === 2) g += (here - (before + after) / 2) * load * 2;
+        }
+        goal[a] = here + (g - here) * ease;
+      }
+      keep(k, goal[0] ?? 0, goal[1] ?? 0, goal[2] ?? 0);
+    }
+  }
+  // The preshaped end.
+  const bent = lead.def.bend / Math.max(1, lead.def.curve);
+  const from = Math.min(base, count - 1);
+  const get = (k: number): V3 => [q[k * 3] ?? 0, q[k * 3 + 1] ?? 0, q[k * 3 + 2] ?? 0];
+  let p = get(from);
+  let d = unit(sub(p, get(from - 2)));
+  let along = from * STEP;
+  const quick = 1 - Math.exp(-dt * 24);
+  for (let k = from + 1; k < count; k += 1) {
+    const { p: c, t, i } = pointAt(nav, clamp(along + STEP * 0.7, 0, end));
+    const f = nav.frame[i] ?? [0, -1, 0];
+    const g = cross(t, f);
+    const aim = mad(mad([0, 0, 0], f, Math.cos(lead.tip)), g, Math.sin(lead.tip));
+    if (k * STEP > lead.depth - curve) {
+      // Turn the heading about the axis square to the aim, as a pre-bent tip does.
+      const axis = unit(cross(t, aim));
+      const turn = bent * STEP;
+      d = unit(mad(mad([0, 0, 0], d, Math.cos(turn)), cross(axis, d), Math.sin(turn)));
+    } else d = unit(mad(d, t, 0.25));
+    let next = mad(p, d, STEP);
+    let away = sub(next, c);
+    const forward = dot(away, t);
+    away = mad(away, t, -forward);
+    const off = len(away);
+    const room = roomAt(nav, i, lead.def.od);
+    if (off > room) {
+      next = mad(mad(c, t, forward), away, room / off);
+      const slid = sub(next, p);
+      if (len(slid) > 0.3) d = unit(slid);
+    }
+    along += clamp(dot(sub(next, p), t), 0, STEP);
+    for (let a = 0; a < 3; a += 1) {
+      const now = q[k * 3 + a] ?? 0;
+      q[k * 3 + a] = now + ((next[a] ?? 0) - now) * quick;
+    }
+    p = next;
   }
 }
 
-/** The device's shape for drawing: points from the puncture to its tip, with the tip curve where nothing straightens it. */
+/** The device's shape for drawing: points from the puncture to its tip. */
 export function shapeOf(nav: Nav, u: Unit): V3[] {
-  const lead = leader(nav);
-  const inner = nav.units.slice(nav.units.indexOf(u) + 1).some((w) => w.depth > u.depth + 4);
-  const curve = inner ? 0 : u.def.curve;
-  const base = Math.max(0, u.depth - curve);
+  const q = nav.rod;
   const out: V3[] = [];
-  const on = (arc: number): V3 => {
-    const { p, i, k } = pointAt(nav, clamp(arc, 0, last(nav.arc)));
-    const a = nav.band[i - 1] ?? [0, 0, 0];
-    const b = nav.band[i] ?? [0, 0, 0];
-    return [
-      p[0] + a[0] + (b[0] - a[0]) * k,
-      p[1] + a[1] + (b[1] - a[1]) * k,
-      p[2] + a[2] + (b[2] - a[2]) * k,
-    ];
-  };
-  for (let i = 0; i < nav.arc.length && (nav.arc[i] ?? 0) < base; i += 1) out.push(on(nav.arc[i] ?? 0));
-  out.push(on(base));
-  if (curve === 0) return out;
-  const { i } = pointAt(nav, base);
-  const here = nav.route[i] ?? 0;
-  const room = Math.max(0.3, (nav.tree.r[here] ?? 1) - u.def.od / 2);
-  const steps = 14;
-  let side = 0;
-  let along = 0;
-  for (let k = 1; k <= steps; k += 1) {
-    const theta = (u.def.bend * (k - 0.5)) / steps;
-    const ds = curve / steps;
-    side += Math.sin(theta) * ds;
-    along += Math.cos(theta) * ds;
-    const { p, t, i: j } = pointAt(nav, clamp(base + along, 0, last(nav.arc)));
-    const f = nav.frame[j] ?? [0, -1, 0];
-    const g = cross(t, f);
-    const local = Math.max(0.2, Math.min(room, (nav.tree.r[nav.route[j] ?? 0] ?? 1) - u.def.od / 2));
-    const s = local * Math.tanh(side / local);
-    const dir = mad(mad([0, 0, 0], f, Math.cos(u.tip)), g, Math.sin(u.tip));
-    const start = lead === u ? -local * 0.5 * (1 - k / steps) : 0;
-    out.push(mad(p, dir, s + start));
+  const whole = Math.min(nav.rodCount - 2, Math.floor(u.depth / STEP));
+  const get = (k: number): V3 => [q[k * 3] ?? 0, q[k * 3 + 1] ?? 0, q[k * 3 + 2] ?? 0];
+  for (let k = 0; k <= whole; k += 1) out.push(get(k));
+  if (whole >= 0) {
+    const a = get(whole);
+    const k = clamp(u.depth / STEP - whole, 0, 1);
+    if (k > 0.05) out.push(mad(a, sub(get(whole + 1), a), k));
+  }
+  // Where a tight corner bunches the points, they can fold by a millimeter; a real shaft never does.
+  for (let pass = 0; pass < 4; pass += 1) {
+    let before = out[0];
+    for (let k = 1; k < out.length - 1; k += 1) {
+      const [here, after] = [out[k], out[k + 1]];
+      if (!before || !here || !after) continue;
+      out[k] = mad(mad(mad([0, 0, 0], before, 0.25), here, 0.5), after, 0.25);
+      before = here;
+    }
   }
   return out;
 }

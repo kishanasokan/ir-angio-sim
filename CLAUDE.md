@@ -14,7 +14,8 @@ IR Angio Suite Simulator: a free browser simulator for students, residents and f
 | --- | --- |
 | `src/suite/content/` | `anatomy.ts` (vessels, mm), `devices.ts` (devices, tools, feel), `cases.ts` (the cases) |
 | `src/suite/sim/` | `tree`, `nav` (wires and catheters), `flow` (blood and contrast), `sim` (rules, tools, vitals, score), `bot` (plays any case) |
-| `src/suite/view/`, `src/suite/ui/` | The canvas X-ray, and the screens and input |
+| `src/suite/view/` | The X-ray: `gpu.ts` projects a CT volume (`docs/BODY.md`), `xray.ts` adds vessels, contrast and devices |
+| `src/suite/ui/` | The screens and input; `Pads.tsx` holds the touch controls, `Hemo.tsx` the patient monitor |
 
 To add a case, add an entry to `cases.ts`. The unit test plays it with the bot and fails if it cannot be finished. `#case-id` in the address opens it. When a case ends, the page fires an `irsim:case-result` event with the score, errors and missed steps.
 
@@ -24,7 +25,7 @@ To add a case, add an entry to `cases.ts`. The unit test plays it with the bot a
 2. Clinical values in `src/suite/content/` are ESTIMATED textbook-typical teaching values. Run `npm run review-list` after changing them, so the reviewer has one list. Values in `/data` keep a unit, a confidence and a source. Ask the owner before guessing anything that changes management.
 3. The repository is public. Write teaching text fresh; never copy text or figures from a textbook.
 4. `src/suite/sim/` is pure and repeatable: no DOM, no clock, no `Math.random`.
-5. Keyboard, mouse and controller go through the one input path (`ui/input.ts`), and everything works on both.
+5. Keyboard, mouse, touch and controller go through the one input path (`ui/input.ts`), and everything works on each.
 6. A blocked action says why.
 7. Dependencies are MIT, BSD or Apache-2.0. No network calls, analytics or accounts; saves stay in the browser.
 8. In the sandbox, golden scenes stay green; change an expected value only with the owner's approval and a reason in the commit.

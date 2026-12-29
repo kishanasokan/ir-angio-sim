@@ -89,6 +89,44 @@ function resample(fine: { p: V3; d: number }[]): { p: V3; d: number }[] {
   return out;
 }
 
+/** Where one named vessel simply becomes the next, rounds off the corner between the two drawn courses. */
+function blend(vessels: readonly Vessel[], pos: V3[], kids: ReadonlyMap<number, readonly Vessel[]>): void {
+  const SPAN = 9;
+  for (const parent of vessels) {
+    const end = parent.start + parent.count - 1;
+    const here = pos[end];
+    const before = pos[end - 2];
+    if (!here || !before) continue;
+    const t = unit(sub(here, before));
+    const next = [...(kids.get(end) ?? [])]
+      .map((k) => ({ k, turn: dot(unit(sub(pos[k.start + 2] ?? here, here)), t) }))
+      .sort((a, b) => b.turn - a.turn)[0];
+    if (!next || next.turn < 0.35) continue;
+    const back = Math.min(SPAN, parent.count - 2);
+    const ahead = Math.min(SPAN, next.k.count - 2);
+    const chain: number[] = [];
+    for (let i = -back; i <= 0; i += 1) chain.push(end + i);
+    for (let i = 1; i <= ahead; i += 1) chain.push(next.k.start + i);
+    const old = [...here] as V3;
+    for (let pass = 0; pass < 30; pass += 1)
+      for (let i = 1; i + 1 < chain.length; i += 1) {
+        const [a, b, c] = [pos[chain[i - 1] ?? 0], pos[chain[i] ?? 0], pos[chain[i + 1] ?? 0]];
+        if (a && b && c) pos[chain[i] ?? 0] = mad(b, mad(mad(a, sub(c, a), 0.5), b, -1), 0.5);
+      }
+    // Everything that left from the moved corner comes along, fading out over a few nodes.
+    const shift = sub(pos[end] ?? here, old);
+    for (const kid of kids.get(end) ?? []) {
+      pos[kid.start] = [...(pos[end] ?? here)] as V3;
+      if (kid === next.k) continue;
+      for (let i = 1; i < Math.min(6, kid.count); i += 1)
+        pos[kid.start + i] = mad(pos[kid.start + i] ?? here, shift, 1 - i / 6);
+    }
+    // Branches along the rounded stretch start at its new course.
+    for (const n of chain)
+      for (const kid of kids.get(n) ?? []) if (n !== end) pos[kid.start] = [...(pos[n] ?? here)] as V3;
+  }
+}
+
 export function buildTree(defs: readonly VesselDef[]): Tree {
   const vessels: Vessel[] = [];
   const byId = new Map<string, Vessel>();
@@ -144,6 +182,7 @@ export function buildTree(defs: readonly VesselDef[]): Tree {
     byId.set(def.id, vessel);
     if (root >= 0) kids.set(root, [...(kids.get(root) ?? []), vessel]);
   }
+  blend(vessels, pos, kids);
   return {
     vessels,
     byId,

@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import type { ComponentPropsWithRef, ReactNode } from 'react';
 import type { Confidence } from '../data/facts';
 
 /**
@@ -9,21 +9,21 @@ import type { Confidence } from '../data/facts';
 const FOCUS =
   'outline-none focus-visible:ring-2 focus-visible:ring-accent-400 focus-visible:ring-offset-2 focus-visible:ring-offset-suite-950';
 
-type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
+type ButtonProps = ComponentPropsWithRef<'button'> & {
   readonly variant?: 'primary' | 'secondary' | 'ghost';
 };
 
 export function Button({ variant = 'secondary', className = '', ...props }: ButtonProps) {
   const look =
     variant === 'primary'
-      ? 'bg-accent-400 text-suite-950 font-semibold hover:brightness-110 disabled:bg-suite-700 disabled:text-ink-500'
+      ? 'bg-ink-100 text-suite-950 font-semibold hover:bg-white disabled:bg-suite-700 disabled:text-ink-500'
       : variant === 'ghost'
         ? 'text-ink-300 hover:text-ink-100 hover:bg-white/5'
         : 'border border-white/12 bg-white/[0.04] text-ink-100 hover:bg-white/[0.08] disabled:text-ink-500';
   return (
     <button
       type="button"
-      className={`rounded-xl px-4 py-2.5 text-sm transition disabled:cursor-not-allowed ${look} ${FOCUS} ${className}`}
+      className={`rounded-lg px-4 py-2.5 text-sm transition disabled:cursor-not-allowed ${look} ${FOCUS} ${className}`}
       {...props}
     />
   );

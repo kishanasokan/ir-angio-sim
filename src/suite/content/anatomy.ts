@@ -190,7 +190,7 @@ const HEAD: VesselDef[] = [
       [3.8, 3],
       [
         [-50, -19, 451],
-        [-30, 8, 468],
+        [-42, 0, 474],
         [-22, 13, 490],
         [-22, 15, 530],
         [-20, 28, 548],
@@ -1166,7 +1166,7 @@ const VEIN_SIDE: VesselDef[] = [
   ),
 ];
 
-export const VEINS: readonly VesselDef[] = [
+const VEIN_MAP: readonly VesselDef[] = [
   v(
     'heart',
     'Right heart',
@@ -1418,4 +1418,50 @@ export const VEINS: readonly VesselDef[] = [
   ...VEIN_SIDE,
 ];
 
-export const ARTERIES: readonly VesselDef[] = [...TRUNK, ...HEAD, ...LEGS];
+/**
+ * The coordinates above were drafted on a schematic body. This moves them onto the CT-based body the monitor shows
+ * (scripts/build-body.py): each row pairs a drafted height with the height of the same landmark in the scan.
+ */
+const HEIGHTS: readonly (readonly [number, number])[] = [
+  [-860, -890], // calf
+  [-510, -606], // knee joint
+  [-195, -196], // femoral bifurcation
+  [-165, -165], // femoral head
+  [-52, -72], // iliac bifurcation
+  [0, -32], // aortic bifurcation
+  [102, 76], // renal arteries
+  [141, 112], // celiac trunk
+  [186, 150], // liver hilum
+  [240, 182], // hepatic veins
+  [285, 206], // right atrium
+  [355, 284], // pulmonary trunk
+  [411, 345], // top of the arch
+  [440, 364],
+  [505, 412], // carotid bifurcation, C4
+  [592, 470], // skull base
+  [612, 486], // carotid terminus
+  [668, 552], // top of the anterior cerebral arteries
+];
+const along = (table: readonly (readonly [number, number])[], x: number): number => {
+  let i = 0;
+  while (i + 2 < table.length && x > (table[i + 1]?.[0] ?? 0)) i += 1;
+  const [a, b] = [table[i] ?? [0, 0], table[i + 1] ?? [1, 0]];
+  return a[1] + ((x - a[0]) / (b[0] - a[0])) * (b[1] - a[1]);
+};
+/** Front-to-back shift by drafted height: behind the knee, and inside the skull. */
+const DEPTHS: readonly (readonly [number, number])[] = [
+  [-860, 36],
+  [-520, 40],
+  [-300, 6],
+  [-195, 0],
+  [505, 0],
+  [560, -18],
+  [700, -20],
+];
+export const settle = (def: VesselDef): VesselDef => ({
+  ...def,
+  pts: def.pts.map(([x, y, z]) => [x, y + along(DEPTHS, z), along(HEIGHTS, z)] as const),
+});
+
+export const ARTERIES: readonly VesselDef[] = [...TRUNK, ...HEAD, ...LEGS].map(settle);
+export const VEINS: readonly VesselDef[] = VEIN_MAP.map(settle);

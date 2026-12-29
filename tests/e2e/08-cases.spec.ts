@@ -51,3 +51,26 @@ test('a link opens a case and a gamepad moves the devices', async ({ page, openA
   await setAxis(page, PAD_AXES.leftY, -1);
   await expect(page.getByTestId('suite')).toHaveAttribute('data-step', '1', { timeout: 20_000 });
 });
+
+test('on a phone, the thumb pads drive the devices and the screen fits', async ({ page, openApp }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  await openApp('/?case=ivc-filter');
+  await page.getByTestId('start-guided').click();
+  await page.getByTestId('skip-access').click();
+  const pad = page.getByTestId('pad-inner');
+  const box = await pad.boundingBox();
+  if (!box) throw new Error('no thumb pad');
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y - 60, { steps: 3 });
+  // Fluoro comes on by itself while a thumb is on a pad.
+  await expect(page.getByTestId('suite')).toContainText('Fluoro time 0:02', { timeout: 30_000 });
+  await page.mouse.up();
+  const size = await page.evaluate(() => [
+    document.documentElement.scrollWidth,
+    document.documentElement.scrollHeight,
+  ]);
+  expect(size[0]).toBeLessThanOrEqual(390);
+  expect(size[1]).toBeLessThanOrEqual(760);
+});

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { CASES } from '../../src/suite/content/cases';
 import { DEVICES, tool } from '../../src/suite/content/devices';
 import { botStep, makeBot } from '../../src/suite/sim/bot';
+import { shapeOf } from '../../src/suite/sim/nav';
 import { concentration, flows, inject } from '../../src/suite/sim/flow';
 import {
   advance,
@@ -103,5 +104,33 @@ describe('the lightweight engine', () => {
     for (let i = 0; i < 400; i += 1) advance(sim, { ...IDLE, inner: 1, fluoro: true }, 1 / 30);
     expect(wire(sim).depth).toBeGreaterThan(200);
     expect(vesselOf(sim.tree, tipNode(sim)).def.id).toBe('aorta');
+  });
+
+  it.each(['gda-bleed', 'cerebral', 'pelvic-trauma', 'tips'])('draws %s devices as smooth curves', (id) => {
+    const sim = createSim(caseOf(id), true);
+    const bot = makeBot();
+    let sharp = 0;
+    let points = 0;
+    for (let i = 0; i < 1200 && sim.step < sim.def.steps.length; i += 1) {
+      advance(sim, botStep(sim, bot, 1 / 30), 1 / 30);
+      if (i % 60 !== 0) continue;
+      for (const u of sim.nav.units) {
+        const q = shapeOf(sim.nav, u);
+        for (let k = 1; k < q.length - 1; k += 1) {
+          const [a, b, c] = [q[k - 1], q[k], q[k + 1]];
+          if (!a || !b || !c) continue;
+          expect(b.every(Number.isFinite)).toBe(true);
+          const p = b.map((x, n) => x - (a[n] ?? 0));
+          const r = c.map((x, n) => x - (b[n] ?? 0));
+          const size = Math.hypot(...p) * Math.hypot(...r);
+          if (size < 0.5) continue;
+          const turn = Math.acos(Math.min(1, p.reduce((sum, x, n) => sum + x * (r[n] ?? 0), 0) / size));
+          points += 1;
+          if (turn > 0.8) sharp += 1;
+        }
+      }
+    }
+    expect(points).toBeGreaterThan(500);
+    expect(sharp / points).toBeLessThan(0.005);
   });
 });

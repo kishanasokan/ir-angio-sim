@@ -156,6 +156,7 @@ const MAGIC_NUMBERS = [
 export default defineConfig(
   globalIgnores([
     'dist/',
+    'dist-artifact/',
     'coverage/',
     'playwright-report/',
     'test-results/',

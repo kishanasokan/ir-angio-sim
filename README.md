@@ -8,10 +8,11 @@ A free, browser-based, controller-first interventional radiology simulator for m
 
 [![CI](https://github.com/kishanasokan/ir-angio-sim/actions/workflows/ci.yml/badge.svg)](https://github.com/kishanasokan/ir-angio-sim/actions/workflows/ci.yml)
 
-The **case suite** is playable, with a controller or with keyboard and mouse:
+The **case suite** is playable with a controller, with keyboard and mouse, or by touch on a phone:
 
 - 32 cases: GI, splenic, pelvic, renal, bronchial and postpartum bleeding; fibroid, prostate, genicular, varicocele, endoleak and pulmonary AVM embolization; TACE and Y-90; IVC filter placement and retrieval; iliac, SFA, renal and carotid disease; PE, limb ischemia and dialysis access; cerebral angiography, stroke, aneurysm and middle meningeal artery; TIPS, BRTO, adrenal vein sampling and transjugular biopsy
 - guided mode with hints and "Show me", or independent mode without them, and a scored debrief
+- X-ray images computed live from real CT data, at any C-arm angle
 - a lightweight engine: devices slide along the vessels, and tip shape, rotation, support and force decide where they go
 
 The teaching values are textbook-typical estimates that still need medical review: [docs/MEDICAL-REVIEW.md](docs/MEDICAL-REVIEW.md).
@@ -96,10 +97,14 @@ Run `npm run validate-data` for current counts. Corrections from clinicians are 
 
 Y switches between **Cath mode** (left stick drives the outer device, right stick the inner device: push and pull up and down, rotate left and right; LT fluoro, RT inject, LB DSA, RB device picker) and **Control mode** (triggers rotate the C-arm, left stick angulates, right stick pans the table, X opens drugs and sedation). Keyboard and mouse have full parity. Supported controllers: Xbox, DualSense and 8BitDo. Full maps are in [spec/00](spec/00-product-brief.md) §9 and the M1 prompt.
 
+## CT data
+
+The case suite's X-ray images are computed from two de-identified CT scans of the [TotalSegmentator dataset](https://doi.org/10.5281/zenodo.10047292) (Wasserthal et al.), modified and used under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Details: [docs/BODY.md](docs/BODY.md).
+
 ## Trademarks
 
 Product names such as Glidewire, Progreat, Angio-Seal and Perclose are trademarks of their respective owners and are used only to identify the real devices the simulator models. This project is not affiliated with, sponsored by or endorsed by any manufacturer.
 
 ## License
 
-[MIT](LICENSE) © 2026 Kishan Asokan.
+[MIT](LICENSE) © 2026 Kishan Asokan, except the CT-based files in `src/suite/view/body/` and the images rendered from them, which are CC BY 4.0 (see CT data above).

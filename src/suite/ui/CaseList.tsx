@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState } from 'react';
 import { DISCLAIMER } from '../../app/disclaimer';
-import { Button, Eyebrow } from '../../ui/primitives';
+import { Button } from '../../ui/primitives';
 import { useMenuPad } from '../../ui/useMenuPad';
 import { CASES } from '../content/cases';
-import type { CaseDef } from '../content/types';
+import { pictureOf } from '../content/pictures';
 import { bests } from './records';
 
 const GROUPS = [
@@ -17,15 +17,6 @@ const GROUPS = [
   'Portal',
 ] as const;
 export const LEVEL = ['', 'Core', 'Intermediate', 'Advanced'] as const;
-const TONE: Readonly<Record<CaseDef['group'], string>> = {
-  Bleeding: '#e0615c',
-  Embolization: '#d98a4e',
-  Oncology: '#c7a14a',
-  'Veins and filters': '#5b8fd6',
-  'Clot and stenosis': '#4fb3bf',
-  Neuro: '#9b86d8',
-  Portal: '#6fae7d',
-};
 
 export function CaseList({
   onPick,
@@ -42,12 +33,11 @@ export function CaseList({
   const solved = CASES.filter((c) => best[c.id] !== undefined).length;
   return (
     <main ref={root} className="min-h-full px-4 py-8 sm:px-8" data-testid="case-list">
-      <div className="mx-auto max-w-6xl">
+      <div className="mx-auto max-w-[86rem]">
         <div className="flex flex-wrap items-end justify-between gap-4">
           <div>
-            <Eyebrow>Case library</Eyebrow>
-            <h1 className="mt-2 text-3xl font-semibold tracking-tight">Choose a case</h1>
-            <p className="mt-2 text-sm text-ink-300">
+            <h1 className="text-3xl font-semibold tracking-tight">Choose a case</h1>
+            <p className="mt-1.5 text-base text-ink-300">
               {solved} of {CASES.length} finished
             </p>
           </div>
@@ -66,7 +56,7 @@ export function CaseList({
             </button>
           ))}
         </div>
-        <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+        <ul className="mt-6 grid gap-x-5 gap-y-3 sm:grid-cols-2 sm:gap-y-8 lg:grid-cols-3 xl:grid-cols-4">
           {list.map((c) => {
             const mine = best[c.id];
             const top = Math.max(mine?.guided ?? -1, mine?.exam ?? -1);
@@ -76,20 +66,30 @@ export function CaseList({
                   type="button"
                   data-testid={`case-${c.id}`}
                   onClick={() => onPick(c.id)}
-                  className="flex h-full w-full flex-col rounded-xl bg-suite-900 p-4 text-left transition outline-none hover:bg-suite-800 focus-visible:ring-2 focus-visible:ring-accent-400"
+                  className="group grid h-full w-full grid-cols-[7.5rem_1fr] gap-x-4 rounded-lg text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-400 focus-visible:ring-offset-4 focus-visible:ring-offset-suite-950 sm:flex sm:flex-col"
                 >
-                  <span className="flex items-center gap-2 text-xs text-ink-300">
-                    <span className="h-2 w-2 rounded-full" style={{ background: TONE[c.group] }} />
-                    {c.group}
-                    <span className="ml-auto text-ink-500">{LEVEL[c.level]}</span>
+                  <span className="relative block aspect-[4/3] w-full self-start overflow-hidden rounded-lg bg-black">
+                    <img
+                      src={pictureOf(c.id)}
+                      alt=""
+                      loading="lazy"
+                      className="h-full w-full object-cover brightness-[.82] transition duration-300 group-hover:brightness-105 group-focus-visible:brightness-105"
+                    />
+                    {top >= 0 && (
+                      <span className="absolute right-1.5 bottom-1.5 rounded-md bg-black/80 px-2 py-1 text-sm font-medium text-white">
+                        Best {top}
+                      </span>
+                    )}
                   </span>
-                  <span className="mt-2 text-base leading-snug font-semibold text-ink-100">{c.title}</span>
-                  <span className="mt-1.5 text-sm leading-relaxed text-ink-300">
-                    {c.patient}. {c.story}
+                  <span className="block sm:mt-3">
+                    <span className="block text-base leading-snug font-semibold text-ink-100">{c.title}</span>
+                    <span className="mt-0.5 block text-sm text-ink-500">
+                      {c.group}, {(LEVEL[c.level] ?? '').toLowerCase()}
+                    </span>
+                    <span className="mt-1.5 line-clamp-2 text-sm leading-relaxed text-ink-300">
+                      {c.patient}. {c.story}
+                    </span>
                   </span>
-                  {top >= 0 && (
-                    <span className="mt-auto pt-3 text-sm font-medium text-accent-400">Best score {top}</span>
-                  )}
                 </button>
               </li>
             );

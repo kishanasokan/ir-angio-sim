@@ -1,11 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
 import { appData } from '../app/appData';
+import hero from '../suite/view/hero.webp';
 import { DISCLAIMER } from '../app/disclaimer';
 import { defaultSheathFrench } from '../data/sandboxChoices';
 import { useSession } from '../state/session';
 import { ControlsReference, PadPrompt } from './ControlsOverlay';
 import { DEMO_TITLES } from './demos';
-import { Button, Eyebrow, Panel } from './primitives';
+import { Button, Panel } from './primitives';
 import { SettingsPanel } from './SettingsPanel';
 import { useMenuPad } from './useMenuPad';
 
@@ -34,50 +35,67 @@ export function StartScreen() {
       ref={root}
       className="relative flex min-h-full items-center justify-center overflow-hidden px-4 py-12"
     >
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_30%_20%,rgba(79,179,191,0.10),transparent_55%),radial-gradient(ellipse_at_80%_90%,rgba(242,184,75,0.05),transparent_50%)]"
+      <img
+        src={hero}
+        alt=""
+        className="hero pointer-events-none absolute inset-y-0 right-0 h-full w-full object-cover object-[50%_30%] opacity-25 lg:w-[62%] lg:opacity-100"
       />
-      <div className="relative grid w-full max-w-5xl gap-10 lg:grid-cols-[1.1fr_1fr]">
+      <div className="relative grid w-full max-w-6xl gap-10 lg:grid-cols-[1.1fr_1fr]">
         <div>
-          <Eyebrow>Interventional radiology</Eyebrow>
-          <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">IR Angio Suite Simulator</h1>
-          <p className="mt-4 max-w-xl text-base leading-relaxed text-ink-300">
-            Steer wires and catheters under fluoroscopy, run angiograms and treat patients, from bleeding
-            ulcers to stroke. Play with a controller, or with a keyboard and mouse.
+          <h1 className="max-w-lg text-4xl leading-[1.05] font-semibold tracking-tight text-balance sm:text-6xl">
+            IR Angio Suite Simulator
+          </h1>
+          <p className="mt-5 max-w-md text-lg leading-relaxed text-ink-300">
+            Steer wires and catheters under fluoroscopy, run angiograms and treat 32 patients, from bleeding
+            ulcers to stroke. Use a controller, a keyboard and mouse, or your thumbs on a phone.
           </p>
 
           <div className="mt-8 flex flex-wrap gap-3">
-            <Button variant="primary" data-testid="open-cases" autoFocus onClick={() => goTo('cases')}>
+            <Button
+              variant="primary"
+              className="px-6 py-3 text-base"
+              data-testid="open-cases"
+              autoFocus
+              onClick={() => goTo('cases')}
+            >
               Choose a case
             </Button>
-            <Button data-testid="enter-sandbox" onClick={() => goTo('setup')}>
+            <Button variant="ghost" data-testid="enter-sandbox" onClick={() => goTo('setup')}>
               Physics sandbox
             </Button>
-            <Button data-testid="watch-demo" onClick={() => setSheet(sheet === 'demos' ? null : 'demos')}>
+            <Button
+              variant="ghost"
+              data-testid="watch-demo"
+              onClick={() => setSheet(sheet === 'demos' ? null : 'demos')}
+            >
               Sandbox demos
             </Button>
-            <Button onClick={() => setSheet(sheet === 'controls' ? null : 'controls')}>Controls</Button>
-            <Button onClick={() => setSheet(sheet === 'settings' ? null : 'settings')}>Settings</Button>
+            <Button variant="ghost" onClick={() => setSheet(sheet === 'controls' ? null : 'controls')}>
+              Controls
+            </Button>
+            <Button variant="ghost" onClick={() => setSheet(sheet === 'settings' ? null : 'settings')}>
+              Settings
+            </Button>
           </div>
-          <div className="mt-4">
+          <div className="mt-4 pointer-coarse:hidden">
             <PadPrompt status={pad.status} glyphs={pad.glyphs} />
           </div>
 
           <section
             aria-labelledby="disclaimer-heading"
-            className="mt-10 rounded-xl border border-caution-400/30 bg-suite-900/80 p-5 sm:p-6"
+            className="mt-10 max-w-lg border-l-2 border-xray pl-4"
           >
-            <h2
-              id="disclaimer-heading"
-              className="text-xs font-semibold tracking-[0.2em] text-caution-400 uppercase"
-            >
+            <h2 id="disclaimer-heading" className="text-sm font-semibold">
               Disclaimer
             </h2>
-            <p data-testid="disclaimer" className="mt-3 text-sm leading-relaxed text-ink-100">
+            <p data-testid="disclaimer" className="mt-1 text-sm leading-relaxed text-ink-300">
               {DISCLAIMER}
             </p>
           </section>
+          <p className="mt-4 max-w-lg text-xs leading-relaxed text-ink-500">
+            X-ray images are computed from CT scans in the TotalSegmentator dataset (Wasserthal et al., CC BY
+            4.0), modified.
+          </p>
         </div>
 
         <div className="self-center">
@@ -131,42 +149,8 @@ export function StartScreen() {
               </div>
             </Panel>
           )}
-          {sheet === null && (
-            <div aria-hidden className="hidden lg:block">
-              <MonitorMotif pulseRate={data.render.fluoro.defaultPulseRate} />
-            </div>
-          )}
         </div>
       </div>
     </main>
-  );
-}
-
-/** A quiet fluoro-monitor motif for the empty side of the start screen. */
-function MonitorMotif({ pulseRate }: { readonly pulseRate: number }) {
-  return (
-    <div className="relative mx-auto aspect-square w-full max-w-sm overflow-hidden rounded-2xl border border-white/[0.06] bg-[radial-gradient(circle_at_50%_45%,#5d6266,#2b2f33_70%,#121417)] shadow-2xl shadow-black/60">
-      <svg viewBox="0 0 100 100" className="absolute inset-0 h-full w-full opacity-80">
-        <path
-          d="M50 102 L50 58 Q50 52 62 36 L74 18"
-          fill="none"
-          stroke="#15181b"
-          strokeWidth="1.4"
-          strokeLinecap="round"
-        />
-        <path
-          d="M50 58 Q50 52 38 36 L26 18"
-          fill="none"
-          stroke="#1d2125"
-          strokeWidth="0.5"
-          strokeOpacity="0.35"
-        />
-        <path d="M50 102 L50 66" fill="none" stroke="#2a2f34" strokeWidth="2.6" strokeOpacity="0.7" />
-      </svg>
-      <span className="absolute top-3 left-3 font-mono text-[10px] text-white/50">
-        FLUORO {pulseRate} p/s
-      </span>
-      <span className="absolute top-3 right-3 font-mono text-[10px] text-white/50">LAO 0 CRA 0</span>
-    </div>
   );
 }

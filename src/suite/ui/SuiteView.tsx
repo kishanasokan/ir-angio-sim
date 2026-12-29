@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { Button, Kbd } from '../../ui/primitives';
 import { useMenuPad } from '../../ui/useMenuPad';
 import { DEVICES, TOOLS, tool, type ToolKind } from '../content/devices';
@@ -26,6 +26,9 @@ import {
 import { cross, need, nodeAt, pathBetween, vesselOf } from '../sim/tree';
 import { pointAt, leader } from '../sim/nav';
 import { XRay, type Mode } from '../view/xray';
+import { Hemo } from './Hemo';
+import { Icon, TipShape, type IconName } from './icons';
+import { Pads } from './Pads';
 import { SuiteInput, type HandMode, type Press } from './input';
 
 /** The angio suite: monitor in the middle, the case on the left, patient and devices on the right. */
@@ -83,6 +86,7 @@ export function SuiteView({
     let drawn = 0;
     let shown = 0;
     let carry = 0;
+    let cost = 0;
     let beat = 0;
     let lastMistakes = sim.mistakes.length;
     let ended = false;
@@ -123,6 +127,8 @@ export function SuiteView({
         bot.current = null;
         note(sim, 'info', 'You have the controls.');
       }
+      // A tapped run ends by itself after eight seconds.
+      if (sim.run && sim.time - sim.run.start > 8) hands.held.delete('dsa');
       const startStep = sim.step;
       if (u.panel === null) {
         carry += dt;
@@ -151,9 +157,12 @@ export function SuiteView({
       }
       const mode: Mode = u.map ? 'map' : sim.run ? 'dsa' : controls.fluoro ? 'fluoro' : 'hold';
       u.showMode = mode;
-      if (now - drawn > (mode === 'map' ? 33 : mode === 'hold' ? 200 : 66)) {
+      // About 30 pictures a second; a slow graphics chip gets fewer, so the hands never lag.
+      if (now - drawn > Math.max(mode === 'hold' ? 200 : 30, cost * 1.6)) {
         drawn = now;
+        const before = performance.now();
         view.draw(sim, mode, sim.guided ? goalOf(sim) : null);
+        cost += (performance.now() - before - cost) * 0.3;
       }
       if (now - shown > 110) {
         shown = now;
@@ -173,6 +182,7 @@ export function SuiteView({
     return () => {
       cancelAnimationFrame(frame);
       hands.dispose();
+      view.dispose();
       void audio?.close();
     };
   }, [sim, onEnd]);
@@ -182,12 +192,22 @@ export function SuiteView({
   const hands = input.current;
   const mode: HandMode = hands?.mode ?? 'cath';
   const allDone = def.targets.every((t) => isDone(sim, t.id)) && sim.step >= def.steps.length;
-  const holder = (name: 'fluoro' | 'dsa' | 'inject' | 'act') => ({
-    onPointerDown: () => hands?.held.add(name),
-    onPointerUp: () => hands?.held.delete(name),
-    onPointerLeave: () => hands?.held.delete(name),
-    onPointerCancel: () => hands?.held.delete(name),
-  });
+  // A mouse holds the button like a pedal; a tap on a touch screen switches X-ray on and off.
+  const holder = (name: 'fluoro' | 'dsa' | 'inject' | 'act') => {
+    const sticks = name === 'fluoro' || name === 'dsa';
+    const release = (e: ReactPointerEvent) => {
+      if (e.pointerType !== 'touch' || !sticks) hands?.held.delete(name);
+    };
+    return {
+      onPointerDown: (e: ReactPointerEvent) => {
+        if (e.pointerType === 'touch' && sticks && hands?.held.has(name)) hands.held.delete(name);
+        else hands?.held.add(name);
+      },
+      onPointerUp: release,
+      onPointerLeave: release,
+      onPointerCancel: release,
+    };
+  };
   const plain = (f: () => void) => ({
     tabIndex: -1,
     onClick: (e: { currentTarget: HTMLElement }) => {
@@ -200,39 +220,42 @@ export function SuiteView({
     u.showMode === 'dsa'
       ? 'DSA'
       : u.showMode === 'fluoro'
-        ? 'FLUORO'
+        ? 'Fluoro'
         : u.showMode === 'map'
-          ? '3D MAP'
-          : 'LAST IMAGE HOLD';
+          ? '3D map'
+          : 'Last image';
   const angle = `${sim.view.rao >= 0 ? 'RAO' : 'LAO'} ${Math.abs(Math.round(sim.view.rao))}  ${sim.view.cranial >= 0 ? 'CRA' : 'CAU'} ${Math.abs(Math.round(sim.view.cranial))}`;
+
+  const live = u.showMode === 'fluoro' || u.showMode === 'dsa';
+  const zoom = (d: number) => {
+    sim.view.fov = FOVS[Math.max(0, Math.min(FOVS.length - 1, FOVS.indexOf(sim.view.fov) + d))] ?? 300;
+  };
+  const askHelp = () => {
+    bot.current = bot.current ? null : makeBot();
+    refresh();
+  };
 
   return (
     <main
-      className="grid min-h-full gap-3 p-3 lg:h-full lg:grid-cols-[17.5rem_minmax(0,1fr)_17.5rem] lg:grid-rows-[minmax(0,1fr)_auto]"
+      className="suite text-ink-100"
       data-testid="suite"
       data-step={sim.step}
       data-fps-ready={xray.current ? 'yes' : 'no'}
     >
       <section
-        className="order-2 flex min-h-0 flex-col rounded-xl bg-suite-900 p-4 lg:order-none lg:overflow-auto"
+        style={{ gridArea: 'case' }}
+        className="flex min-h-0 flex-col max-lg:px-1 lg:overflow-auto lg:p-5"
         aria-label="Case"
       >
-        <h1 className="text-base leading-snug font-semibold">{def.title}</h1>
+        <p className="text-sm text-ink-300 max-lg:hidden">{def.title}</p>
         {sim.guided ? (
-          <Guide
-            sim={sim}
-            helping={bot.current !== null}
-            onHelp={() => {
-              bot.current = bot.current ? null : makeBot();
-              refresh();
-            }}
-          />
+          <Guide sim={sim} helping={bot.current !== null} onHelp={askHelp} />
         ) : (
           <Goals sim={sim} />
         )}
         <Button
-          variant={allDone ? 'primary' : 'secondary'}
-          className="mt-4 w-full lg:mt-auto"
+          variant={allDone ? 'primary' : 'ghost'}
+          className={`w-full max-lg:mt-1.5 lg:mt-auto ${allDone ? '' : 'max-lg:hidden'}`}
           data-testid="finish-case"
           onClick={() => {
             finish(sim);
@@ -244,27 +267,61 @@ export function SuiteView({
       </section>
 
       <section
-        className="relative order-1 flex min-h-0 items-center justify-center lg:order-none"
+        style={{ gridArea: 'monitor' }}
+        className="flex min-h-0 items-center justify-center bg-black!"
         aria-label="Monitor"
       >
-        <div className="relative aspect-square w-full max-w-[min(100%,calc(100vh-7.5rem))] overflow-hidden rounded-xl bg-black">
+        <div className="monitor-size relative aspect-square overflow-hidden bg-black">
           <canvas ref={canvas} data-testid="monitor" className="h-full w-full touch-none select-none" />
-          <div className="pointer-events-none absolute inset-x-4 top-3 flex justify-between font-mono text-xs text-white/85 [text-shadow:0_1px_2px_#000]">
+          <div className="overlay pointer-events-none absolute inset-x-[2%] top-[1.6%] flex justify-between">
             <span>
-              <span className={u.showMode === 'fluoro' || u.showMode === 'dsa' ? 'text-amber-300' : ''}>
+              <span className={`flex items-center gap-1.5 font-medium ${live ? 'text-xray' : ''}`}>
+                {live && <span className="h-2 w-2 rounded-full bg-xray" />}
                 {label}
+                {xray.current?.roadmap ? ', roadmap' : ''}
               </span>
-              {xray.current?.roadmap ? ' · ROADMAP' : ''}
+              <span className="flex gap-3 lg:hidden">
+                <span className="text-[#4be08a]">{Math.round(sim.hr)}</span>
+                <span className={sim.sbp < 90 ? 'animate-pulse text-danger-400' : 'text-[#ff8d82]'}>
+                  {Math.round(sim.sbp)}/{Math.round(sim.sbp * 0.62)}
+                </span>
+                <span className="text-[#5cc8ff]">{Math.round(sim.spo2)}%</span>
+              </span>
             </span>
-            <span>{angle}</span>
+            <span className="text-right whitespace-pre">{angle}</span>
           </div>
-          <div className="pointer-events-none absolute inset-x-4 bottom-3 flex justify-between font-mono text-xs text-white/85 [text-shadow:0_1px_2px_#000]">
+          <span className="overlay pointer-events-none absolute top-1/2 left-[2%]">R</span>
+          <div className="overlay pointer-events-none absolute inset-x-[2%] bottom-[1.6%] flex items-end justify-between">
             <span>
-              FOV {sim.view.fov / 10} cm{sim.view.follow ? ' · TABLE FOLLOWS' : ''}
+              {sim.view.follow && <span className="block text-white/65">Table follows the tip</span>}
+              {sim.view.fov / 10} cm field
             </span>
-            <span>
-              {clock(sim.fluoroTime)} · {Math.round(sim.dose)} mGy · {Math.round(sim.contrast)} mL
+            <span className="text-right">
+              <span className="block text-white/65">
+                {Math.round(sim.dose)} mGy, {Math.round(sim.contrast)} mL
+              </span>
+              Fluoro time {clock(sim.fluoroTime)}
             </span>
+          </div>
+          <div className="absolute top-1/2 right-[1.4%] flex -translate-y-1/2 flex-col gap-1.5">
+            {(
+              [
+                ['plus', 'Zoom in', () => zoom(1)],
+                ['minus', 'Zoom out', () => zoom(-1)],
+                ['follow', 'Table follows the tip', () => (sim.view.follow = !sim.view.follow)],
+              ] as const
+            ).map(([icon, name, run]) => (
+              <button
+                key={icon}
+                type="button"
+                aria-label={name}
+                title={name}
+                {...plain(run)}
+                className={`flex h-10 w-10 items-center justify-center rounded-md bg-black/45 hover:bg-black/70 ${icon === 'follow' && sim.view.follow ? 'text-xray' : 'text-white/85'}`}
+              >
+                <Icon name={icon} className="h-4 w-4" />
+              </button>
+            ))}
           </div>
           <Notes sim={sim} />
           {sim.tool && <ToolBar sim={sim} hold={holder('act')} onChange={refresh} />}
@@ -272,40 +329,69 @@ export function SuiteView({
       </section>
 
       <section
-        className="order-3 flex min-h-0 flex-col gap-3 lg:order-none lg:overflow-auto"
+        style={{ gridArea: 'side' }}
+        className="side flex min-h-0 flex-col divide-y divide-white/[0.07] overflow-auto"
         aria-label="Patient and devices"
       >
-        <Vitals sim={sim} />
+        <Hemo sim={sim} />
         <Stack sim={sim} />
         <AimDial sim={sim} />
-        <div className="flex min-h-40 flex-1 flex-col rounded-xl bg-suite-900 p-3">
-          <p className="mb-2 text-xs text-ink-300">Last run</p>
+        <div className="relative min-h-40 flex-1 bg-black">
           <canvas
             ref={reference}
             width={384}
             height={384}
-            className={`mx-auto min-h-0 w-full flex-1 object-contain ${xray.current?.peak ? '' : 'invisible'}`}
+            className={`absolute inset-0 h-full w-full object-contain ${xray.current?.peak ? '' : 'invisible'}`}
           />
+          <p className="absolute top-2 left-4 text-xs text-white/60 mix-blend-difference">
+            {xray.current?.peak ? 'Last run' : 'Your last DSA run appears here'}
+          </p>
         </div>
       </section>
 
       <nav
-        className="order-1 flex flex-wrap items-center justify-center gap-1.5 lg:order-none lg:col-span-3"
+        style={{ gridArea: 'deck' }}
+        className="deck flex items-stretch gap-1.5 overflow-x-auto lg:justify-center lg:px-3 lg:py-2"
         aria-label="Suite controls"
       >
-        <Tool k="Space" p="LT" active={u.showMode === 'fluoro'} {...holder('fluoro')}>
+        <Tool icon="fluoro" k="Space" p="LT" lit active={u.showMode === 'fluoro'} {...holder('fluoro')}>
           Fluoro
         </Tool>
-        <Tool k="V" active={u.latch} {...plain(() => (u.latch = !u.latch))}>
-          Latch
-        </Tool>
-        <Tool k="F" p="LB" active={sim.run !== null} {...holder('dsa')}>
+        <Tool icon="dsa" k="F" p="LB" lit active={sim.run !== null} {...holder('dsa')}>
           DSA run
         </Tool>
-        <Tool k="E" p="RT" {...holder('inject')}>
-          Contrast puff
+        <Tool icon="contrast" k="E" p="RT" active={hands?.held.has('inject') ?? false} {...holder('inject')}>
+          Contrast
         </Tool>
+        <span className="mx-1 w-px shrink-0 bg-white/10 max-lg:hidden" />
         <Tool
+          icon="tray"
+          k="B"
+          p="RB"
+          active={u.panel === 'tray'}
+          testId="open-tray"
+          {...plain(() => (u.panel = u.panel === 'tray' ? null : 'tray'))}
+        >
+          Devices
+        </Tool>
+        {sim.guided && (
+          <span className="flex lg:hidden">
+            <Tool icon="help" k="H" active={bot.current !== null} {...plain(askHelp)}>
+              Show me
+            </Tool>
+          </span>
+        )}
+        {sim.nav.units.length > 2 && (
+          <Tool icon="pair" k="Tab" p="D-pad" {...plain(() => nextPair(sim))}>
+            Other pair
+          </Tool>
+        )}
+        <Tool icon="lock" k="L" p="R3" active={sim.locked} {...plain(() => (sim.locked = !sim.locked))}>
+          Lock pair
+        </Tool>
+        <span className="mx-1 w-px shrink-0 bg-white/10 max-lg:hidden" />
+        <Tool
+          icon="roadmap"
           k="R"
           p="X"
           active={xray.current?.roadmap ?? false}
@@ -317,16 +403,11 @@ export function SuiteView({
         >
           Roadmap
         </Tool>
-        <Tool
-          k="B"
-          p="RB"
-          active={u.panel === 'tray'}
-          testId="open-tray"
-          {...plain(() => (u.panel = u.panel === 'tray' ? null : 'tray'))}
-        >
-          Devices and tools
+        <Tool icon="map" k="G" p="View" active={u.map} {...plain(() => (u.map = !u.map))}>
+          3D map
         </Tool>
         <Tool
+          icon="carm"
           k="C"
           p="Y"
           active={mode === 'control'}
@@ -334,15 +415,17 @@ export function SuiteView({
             if (hands) hands.mode = mode === 'cath' ? 'control' : 'cath';
           })}
         >
-          {mode === 'cath' ? 'C-arm' : 'C-arm: on'}
+          C-arm
         </Tool>
-        <Tool k="G" p="View" active={u.map} {...plain(() => (u.map = !u.map))}>
-          3D map
+        <span className="mx-1 w-px shrink-0 bg-white/10 max-lg:hidden" />
+        <Tool icon="latch" k="V" active={u.latch} {...plain(() => (u.latch = !u.latch))}>
+          Keep on
         </Tool>
-        <Tool k="Esc" p="Menu" {...plain(() => (u.panel = 'pause'))}>
+        <Tool icon="pause" k="Esc" p="Menu" testId="pause" {...plain(() => (u.panel = 'pause'))}>
           Pause
         </Tool>
       </nav>
+      <Pads input={() => input.current} control={mode === 'control'} />
 
       {u.panel === 'tray' && (
         <Tray
@@ -367,6 +450,10 @@ export function SuiteView({
             refresh();
           }}
           onExit={onExit}
+          onFinish={() => {
+            finish(sim);
+            onEnd();
+          }}
         />
       )}
     </main>
@@ -386,32 +473,39 @@ function goalOf(sim: Sim): { node: number; label: string } | null {
 }
 
 function Tool({
+  icon,
   k,
   p,
   active = false,
+  lit = false,
   testId,
   children,
   ...rest
 }: {
+  readonly icon: IconName;
   readonly k: string;
   readonly p?: string;
   readonly active?: boolean;
+  /** X-ray is on: the button glows yellow, as the lamp in the room does. */
+  readonly lit?: boolean;
   readonly testId?: string;
   readonly children: ReactNode;
 } & Record<string, unknown>) {
+  const on = lit ? 'bg-xray text-black shadow-[0_0_22px_rgba(255,211,77,.35)]' : 'bg-ink-100 text-suite-950';
   return (
     <button
       type="button"
       tabIndex={-1}
       data-testid={testId}
       aria-pressed={active}
+      title={`Key ${k}${p ? `, controller ${p}` : ''}`}
       {...rest}
-      className={`flex min-h-11 touch-none items-center gap-1.5 rounded-lg px-2.5 text-[13px] whitespace-nowrap select-none 2xl:px-3 2xl:text-sm ${active ? 'bg-accent-400 font-semibold text-suite-950' : 'bg-suite-800 text-ink-100 hover:bg-suite-700'}`}
+      className={`flex min-h-13 min-w-[4.1rem] shrink-0 flex-col items-center justify-center gap-1 rounded-lg px-2 text-xs whitespace-nowrap transition-colors select-none lg:min-w-[5.4rem] ${lit ? 'touch-none' : 'touch-manipulation'} ${active ? on : 'bg-white/[0.055] text-ink-100 hover:bg-white/[0.11]'}`}
     >
-      {children}
-      <span className={`font-mono text-[11px] ${active ? 'text-suite-950/70' : 'text-ink-300'}`}>
-        {k}
-        {p ? ` / ${p}` : ''}
+      <Icon name={icon} />
+      <span>
+        {children}
+        <span className={`ml-1.5 hidden xl:inline ${active ? 'opacity-60' : 'text-ink-500'}`}>{k}</span>
       </span>
     </button>
   );
@@ -430,8 +524,9 @@ function Guide({
   const s = steps[sim.step];
   const gear =
     s?.gear ?? (s?.do === 'treat' ? `${tool(s.tool).name}${s.size ? `, ${sizeText(s.size)}` : ''}` : '');
+  const [open, setOpen] = useState(false);
   return (
-    <div className="mt-3">
+    <div className="lg:mt-4">
       <div
         className="flex gap-1"
         aria-label={`Step ${Math.min(sim.step + 1, steps.length)} of ${steps.length}`}
@@ -439,28 +534,37 @@ function Guide({
         {steps.map((x, i) => (
           <span
             key={x.text}
-            className={`h-1.5 flex-1 rounded-full ${i < sim.step ? 'bg-accent-400' : i === sim.step ? 'bg-caution-400' : 'bg-suite-700'}`}
+            className={`h-1 flex-1 rounded-full ${i < sim.step ? 'bg-ink-100' : i === sim.step ? 'bg-xray' : 'bg-white/12'}`}
           />
         ))}
       </div>
       {s ? (
-        <div className="mt-4">
-          <p className="text-xs text-ink-300">
+        <div className="mt-1.5 lg:mt-5">
+          <p className="mb-1 text-sm text-ink-300 max-lg:hidden">
             Step {sim.step + 1} of {steps.length}
           </p>
-          <p className="mt-1 text-base leading-snug font-semibold" data-testid="step-text">
-            {s.text}
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-expanded={open}
+            onClick={() => setOpen(!open)}
+            className="block w-full text-left text-[15px] leading-snug font-semibold lg:pointer-events-none lg:text-xl"
+          >
+            <span data-testid="step-text">{s.text}</span>
+            <span className="ml-2 font-normal text-ink-300 underline lg:hidden">{open ? 'Less' : 'Why'}</span>
+          </button>
+          <p className={`mt-2 text-[15px] leading-relaxed text-ink-300 ${open ? '' : 'max-lg:hidden'}`}>
+            {s.why}
           </p>
-          <p className="mt-2 text-sm leading-relaxed text-ink-300">{s.why}</p>
           {gear && (
-            <p className="mt-3 text-sm leading-relaxed">
+            <p className={`mt-3 text-[15px] leading-relaxed ${open ? '' : 'max-lg:hidden'}`}>
               <span className="text-ink-300">Use: </span>
               {gear}
             </p>
           )}
           <Hint sim={sim} />
           <Button
-            className="mt-4 w-full"
+            className="mt-5 w-full max-lg:hidden"
             data-testid="show-me"
             onClick={(e) => {
               e.currentTarget.blur();
@@ -529,7 +633,7 @@ function Hint({ sim }: { readonly sim: Sim }) {
   }
   return text ? (
     <p
-      className="mt-3 rounded-lg bg-suite-800 p-3 text-sm leading-relaxed text-caution-400"
+      className="mt-1 text-sm leading-snug text-xray lg:mt-4 lg:text-[15px] lg:leading-relaxed"
       data-testid="hint"
     >
       {text}
@@ -539,7 +643,7 @@ function Hint({ sim }: { readonly sim: Sim }) {
 
 function Goals({ sim }: { readonly sim: Sim }) {
   return (
-    <div className="mt-3 text-sm leading-relaxed text-ink-300">
+    <div className="text-sm leading-relaxed text-ink-300 max-lg:max-h-16 max-lg:overflow-auto lg:mt-4 lg:text-[15px]">
       <p>{sim.def.story}</p>
       <ul className="mt-3 list-disc space-y-1 pl-4">
         {sim.def.findings.map((f) => (
@@ -556,13 +660,13 @@ function Notes({ sim }: { readonly sim: Sim }) {
   const tone = {
     info: 'text-ink-100',
     good: 'text-emerald-300',
-    warn: 'text-caution-400',
+    warn: 'text-xray',
     bad: 'text-danger-400',
   } as const;
   return (
     <div
       role="status"
-      className="pointer-events-none absolute inset-x-0 top-10 flex flex-col items-center gap-1.5 px-6"
+      className="pointer-events-none absolute inset-x-0 top-[11%] flex flex-col items-center gap-1.5 px-6"
     >
       {list.map((n) => (
         <p
@@ -584,7 +688,7 @@ function ToolBar({
   onChange,
 }: {
   readonly sim: Sim;
-  readonly hold: Record<string, () => void>;
+  readonly hold: Record<string, (e: ReactPointerEvent) => void>;
   readonly onChange: () => void;
 }) {
   const t = tool(sim.tool as ToolKind);
@@ -596,7 +700,10 @@ function ToolBar({
     onChange();
   };
   return (
-    <div className="absolute inset-x-3 bottom-9 rounded-xl bg-suite-950/90 p-3" data-testid="tool-bar">
+    <div
+      className="absolute inset-x-2 bottom-2 rounded-lg bg-[#0c0e10]/92 p-3 lg:inset-x-[6%] lg:bottom-[7%]"
+      data-testid="tool-bar"
+    >
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-40 flex-1">
           <p className="text-sm font-semibold">{t.name}</p>
@@ -639,9 +746,9 @@ function ToolBar({
           type="button"
           tabIndex={-1}
           {...hold}
-          className="min-h-11 touch-none rounded-lg bg-accent-400 px-4 text-sm font-semibold text-suite-950 select-none"
+          className="min-h-11 touch-none rounded-lg bg-ink-100 px-4 text-sm font-semibold text-suite-950 select-none"
         >
-          Hold to use <span className="font-mono text-[11px]">Enter / A</span>
+          Hold to use <span className="text-xs font-normal max-lg:hidden">Enter</span>
         </button>
       </div>
       {sim.rail !== null && (
@@ -666,7 +773,7 @@ function ToolBar({
       )}
       <div className="mt-2 h-1.5 rounded-full bg-suite-700">
         <div
-          className="h-full rounded-full bg-accent-400"
+          className="h-full rounded-full bg-ink-100"
           style={{ width: `${Math.min(1, sim.acting) * 100}%` }}
         />
       </div>
@@ -674,69 +781,44 @@ function ToolBar({
   );
 }
 
-function Vitals({ sim }: { readonly sim: Sim }) {
-  const low = sim.sbp < 90;
-  const rows = [
-    ['HR', Math.round(sim.hr), 'bpm', '#6fdc8c', sim.hr > 125],
-    ['BP', `${Math.round(sim.sbp)}/${Math.round(sim.sbp * 0.62)}`, 'mmHg', '#f2b84b', low],
-    ['SpO₂', Math.round(sim.spo2), '%', '#7cc7ff', sim.spo2 < 88],
-  ] as const;
-  return (
-    <div className="grid grid-cols-3 gap-2 rounded-xl bg-suite-900 p-3" data-testid="vitals">
-      {rows.map(([n, v, unit, color, alarm]) => (
-        <div key={n} className={alarm ? 'animate-pulse motion-reduce:animate-none' : ''}>
-          <p className="text-xs text-ink-300">{n}</p>
-          <p
-            className="text-xl leading-tight font-semibold tabular-nums"
-            style={{ color: alarm ? '#f06a5f' : color }}
-          >
-            {v}
-          </p>
-          <p className="text-[11px] text-ink-500">{unit}</p>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function Stack({ sim }: { readonly sim: Sim }) {
   const { units } = sim.nav;
   return (
-    <div className="rounded-xl bg-suite-900 p-3">
-      <p className="mb-2 flex justify-between text-xs text-ink-300">
-        <span>In the patient</span>
-        {sim.locked && <span className="text-caution-400">Locked together</span>}
+    <div className="px-4 py-3">
+      <p className="flex justify-between gap-3 text-sm">
+        <span className="text-ink-300">Tip in</span>
+        <span className="text-right font-medium" data-testid="tip-vessel">
+          {vesselOf(sim.tree, workNode(sim)).def.name}
+        </span>
       </p>
-      <ul className="space-y-2">
+      <ul className="mt-2 space-y-2">
         {units.map((u, i) => {
-          const hand =
-            i === sim.pair ? 'Left stick, arrows' : i === sim.pair + 1 ? 'Right stick, WASD' : 'Parked';
+          const hand = i === sim.pair ? 'Arrows' : i === sim.pair + 1 ? 'W A S D' : 'Parked';
           return (
-            <li key={`${u.def.id}${i}`}>
-              <p className="text-sm leading-snug font-medium">{u.def.name}</p>
-              <p className="flex justify-between text-xs text-ink-300">
-                <span>{hand}</span>
-                <span className="tabular-nums">{(u.depth / 10).toFixed(1)} cm</span>
-              </p>
-              <div className="mt-1 h-1 rounded-full bg-suite-700" title="Resistance">
-                <div
-                  className="h-full rounded-full"
-                  style={{
-                    width: `${Math.min(1, u.force) * 100}%`,
-                    background: u.force > 0.75 ? '#f06a5f' : u.force > 0.4 ? '#f2b84b' : '#4fb3bf',
-                  }}
-                />
+            <li key={`${u.def.id}${i}`} className={`flex gap-3 ${hand === 'Parked' ? 'opacity-50' : ''}`}>
+              <TipShape def={u.def} className="h-10 w-10 shrink-0" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-sm font-medium" title={u.def.name}>
+                  {u.def.name}
+                </p>
+                <p className="flex justify-between text-xs text-ink-300">
+                  <span>{sim.locked && hand !== 'Parked' ? 'Locked together' : hand}</span>
+                  <span className="tabular-nums">{(u.depth / 10).toFixed(1)} cm</span>
+                </p>
+                <div className="mt-1 h-0.5 bg-white/10" title="Resistance">
+                  <div
+                    className="h-full"
+                    style={{
+                      width: `${Math.min(1, u.force) * 100}%`,
+                      background: u.force > 0.75 ? '#f06a5f' : u.force > 0.4 ? '#ffd34d' : '#a7aeb5',
+                    }}
+                  />
+                </div>
               </div>
             </li>
           );
         })}
       </ul>
-      <p className="mt-2 text-xs text-ink-300">
-        Tip in:{' '}
-        <span className="text-ink-100" data-testid="tip-vessel">
-          {vesselOf(sim.tree, workNode(sim)).def.name}
-        </span>
-      </p>
     </div>
   );
 }
@@ -758,9 +840,9 @@ function AimDial({ sim }: { readonly sim: Sim }) {
   const [x, y] = place(rot, 27);
   const front = Math.abs(f[1]) > 0.6;
   return (
-    <div className="flex items-center gap-3 rounded-xl bg-suite-900 p-3">
-      <svg viewBox="0 0 100 100" className="block w-28 shrink-0" role="img" aria-label="Tip direction dial">
-        <circle cx="50" cy="50" r="36" fill="#0c1117" stroke="#2a3846" strokeWidth="2" />
+    <div className="flex items-center gap-4 px-4 py-2">
+      <svg viewBox="0 0 100 100" className="block w-24 shrink-0" role="img" aria-label="Tip direction dial">
+        <circle cx="50" cy="50" r="36" fill="#050607" stroke="#353a40" strokeWidth="2" />
         {front &&
           (
             [
@@ -783,21 +865,22 @@ function AimDial({ sim }: { readonly sim: Sim }) {
               cx={bx}
               cy={by}
               r={mine ? 6 : 3.4}
-              fill={mine ? (a.ok ? '#6fdc8c' : '#f2b84b') : '#5b6b7a'}
+              fill={mine ? (a.ok ? '#4be08a' : '#ffd34d') : '#5d646b'}
             />
           );
         })}
         {curved ? (
-          <line x1="50" y1="50" x2={x} y2={y} stroke="#4fb3bf" strokeWidth="4" strokeLinecap="round" />
+          <line x1="50" y1="50" x2={x} y2={y} stroke="#e8ebee" strokeWidth="4" strokeLinecap="round" />
         ) : null}
-        <circle cx="50" cy="50" r="3.5" fill={curved ? '#4fb3bf' : '#a9b6c3'} />
+        <circle cx="50" cy="50" r="3.5" fill={curved ? '#e8ebee' : '#a9b6c3'} />
       </svg>
-      <p className="text-xs leading-snug text-ink-300">
+      <p className="text-sm leading-snug text-ink-300">
         <span className="block text-ink-100">Tip direction</span>
         {curved
           ? (near
               .filter((a) => path.has(a.next))
-              .map((a) => `${a.name}, ${Math.max(0, Math.round(a.dist))} mm ahead`)[0] ?? '')
+              .map((a) => `${a.name}, ${Math.max(0, Math.round(a.dist))} mm ahead`)[0] ??
+            'Turn the device to swing it.')
           : 'This tip is straight: it will not steer.'}
       </p>
     </div>
@@ -830,17 +913,32 @@ function Tray({
     f();
     close();
   };
-  const card = (key: string, name: string, text: string, on: boolean, run: () => void, off = false) => (
+  const drawn = (id?: string) => {
+    const def = DEVICES.find((d) => d.id === id);
+    return def && <TipShape def={def} className="h-16 w-16 shrink-0 rounded-md bg-black/50" />;
+  };
+  const card = (
+    key: string,
+    name: string,
+    text: string,
+    on: boolean,
+    run: () => void,
+    off = false,
+    shape?: string,
+  ) => (
     <button
       key={key}
       type="button"
       disabled={off}
       data-testid={`pick-${key}`}
       onClick={pick(run)}
-      className={`rounded-lg p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-400 disabled:opacity-40 ${on ? 'bg-accent-400/20 ring-1 ring-accent-400' : 'bg-suite-800 hover:bg-suite-700'}`}
+      className={`flex items-center gap-3 rounded-lg p-3 text-left outline-none focus-visible:ring-2 focus-visible:ring-accent-400 disabled:opacity-40 ${on ? 'bg-white/[0.12] ring-1 ring-ink-100' : 'bg-white/[0.045] hover:bg-white/[0.09]'}`}
     >
-      <span className="block text-sm font-semibold">{name}</span>
-      <span className="mt-0.5 block text-xs leading-relaxed text-ink-300">{text}</span>
+      {drawn(shape)}
+      <span>
+        <span className="block text-[15px] leading-snug font-semibold">{name}</span>
+        <span className="mt-0.5 block text-sm leading-snug text-ink-300">{text}</span>
+      </span>
     </button>
   );
   const grid = 'mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3';
@@ -890,6 +988,7 @@ function Tray({
                   micro,
                   () => exchange(sim, 'micro', 'micro'),
                   micro,
+                  'micro',
                 )}
                 {card(
                   'no-micro',
@@ -903,13 +1002,13 @@ function Tray({
               <h2 className="mt-5 text-sm font-semibold">Catheter (exchanged over the wire)</h2>
               <div className={grid}>
                 {DEVICES.filter((d) => d.role === 'catheter').map((d) =>
-                  card(d.id, d.name, d.note, has(d.id), () => exchange(sim, 'catheter', d.id), micro),
+                  card(d.id, d.name, d.note, has(d.id), () => exchange(sim, 'catheter', d.id), micro, d.id),
                 )}
               </div>
               <h2 className="mt-5 text-sm font-semibold">Wire</h2>
               <div className={grid}>
                 {DEVICES.filter((d) => d.role === 'wire').map((d) =>
-                  card(d.id, d.name, d.note, has(d.id), () => exchange(sim, 'wire', d.id)),
+                  card(d.id, d.name, d.note, has(d.id), () => exchange(sim, 'wire', d.id), false, d.id),
                 )}
               </div>
             </>
@@ -965,11 +1064,13 @@ function Pause({
   onSound,
   close,
   onExit,
+  onFinish,
 }: {
   readonly sound: boolean;
   readonly onSound: () => void;
   readonly close: () => void;
   readonly onExit: () => void;
+  readonly onFinish: () => void;
 }) {
   const root = useRef<HTMLDivElement>(null);
   useMenuPad(root, close);
@@ -993,6 +1094,7 @@ function Pause({
       'Y',
       'C-arm mode: Q E or triggers turn it, W S or left stick tilt it, arrows or right stick move the table',
     ],
+    ['Touch', '', 'Thumb pads: push up or down, turn sideways. Drag the picture to move the table'],
     ['Drag', '', 'Left: wire. Right: catheter. Wheel: small wire steps'],
   ] as const;
   return (
@@ -1010,6 +1112,7 @@ function Pause({
             Resume
           </Button>
           <Button onClick={onSound}>{sound ? 'Turn monitor sound off' : 'Turn monitor sound on'}</Button>
+          <Button onClick={onFinish}>End the case and see the score</Button>
           <Button onClick={onExit}>Leave the case</Button>
         </div>
         <table className="mt-6 w-full text-left text-sm">

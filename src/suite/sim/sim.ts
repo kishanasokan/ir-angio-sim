@@ -1,4 +1,4 @@
-import { ARTERIES, VEINS, type VesselDef } from '../content/anatomy';
+import { ARTERIES, settle, VEINS, type VesselDef } from '../content/anatomy';
 import { FEEL, device, tool, type ToolDef, type ToolKind } from '../content/devices';
 import type { CaseDef, Lesion, Step, Target } from '../content/types';
 import { concentration, flows, inject, type Injection } from './flow';
@@ -130,7 +130,7 @@ function definitions(def: CaseDef): VesselDef[] {
   const base = def.system === 'artery' ? ARTERIES : VEINS;
   return [
     ...base.filter((v) => (v.sex === undefined || v.sex === def.sex) && !(def.omit ?? []).includes(v.id)),
-    ...(def.add ?? []),
+    ...(def.add ?? []).map(settle),
   ];
 }
 
@@ -729,7 +729,7 @@ export function advance(sim: Sim, c: Controls, dt: number): void {
   v.cranial = clamp(v.cranial + c.cranial * 30 * dt, -40, 40);
   if (c.panX !== 0 || c.panZ !== 0) v.follow = false;
   v.x = clamp(v.x + c.panX * 160 * dt, -200, 220);
-  v.z = clamp(v.z + c.panZ * 160 * dt, -860, 680);
+  v.z = clamp(v.z + c.panZ * 160 * dt, -880, 560);
   if (v.follow && !sim.run) {
     const p = sim.tree.pos[sim.rail === null ? tipNode(sim) : nodeOf(nav, sim.rail)];
     if (p) {

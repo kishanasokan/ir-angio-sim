@@ -63,6 +63,13 @@ export class SuiteInput {
   private drag = { outer: 0, outerTurn: 0, inner: 0, innerTurn: 0, rao: 0, cranial: 0, panX: 0, panZ: 0 };
   /** On-screen buttons being held. */
   readonly held = new Set<'fluoro' | 'dsa' | 'inject' | 'act'>();
+  /** Thumb pads: how far each is pushed, or null when no finger is on it. */
+  readonly touch: Record<'inner' | 'outer', { push: number; turn: number } | null> = {
+    inner: null,
+    outer: null,
+  };
+  /** Smoothed hand speeds, so a key press starts and stops like a hand instead of a switch. */
+  private readonly smooth = { inner: 0, outer: 0, innerTurn: 0, outerTurn: 0 };
   mode: HandMode = 'cath';
   padFine = false;
   glyphs: GlyphSet | null = null;
@@ -99,7 +106,11 @@ export class SuiteInput {
     const pointerMove = (e: PointerEvent) => {
       if (button < 0 || button === 1) return;
       const d = this.drag;
-      if (this.mode === 'control') {
+      if (e.pointerType === 'touch') {
+        // A finger on the picture slides the table.
+        d.panX -= e.movementX * 0.7;
+        d.panZ += e.movementY * 0.7;
+      } else if (this.mode === 'control') {
         if (button === 0) {
           d.rao -= e.movementX * 0.3;
           d.cranial += e.movementY * 0.25;
@@ -211,6 +222,28 @@ export class SuiteInput {
       c.cranial = clampUnit(c.cranial + spend('cranial', 30));
       c.panX = clampUnit(c.panX + spend('panX', 160));
       c.panZ = clampUnit(c.panZ + spend('panZ', 160));
+    }
+    if (!panelOpen) {
+      const { inner, outer } = this.touch;
+      if (this.mode === 'cath') {
+        c.inner = clampUnit(c.inner + (inner?.push ?? 0));
+        c.innerTurn = clampUnit(c.innerTurn + (inner?.turn ?? 0));
+        c.outer = clampUnit(c.outer + (outer?.push ?? 0));
+        c.outerTurn = clampUnit(c.outerTurn + (outer?.turn ?? 0));
+        // Two thumbs are busy, so the pedal follows them.
+        c.fluoro ||= inner !== null || outer !== null;
+      } else {
+        c.rao = clampUnit(c.rao - (outer?.turn ?? 0));
+        c.cranial = clampUnit(c.cranial + (outer?.push ?? 0));
+        c.panX = clampUnit(c.panX + (inner?.turn ?? 0));
+        c.panZ = clampUnit(c.panZ + (inner?.push ?? 0));
+      }
+    }
+    const follow = 1 - Math.exp(-dt / 0.055);
+    for (const k of ['inner', 'outer', 'innerTurn', 'outerTurn'] as const) {
+      this.smooth[k] += (c[k] - this.smooth[k]) * follow;
+      if (Math.abs(this.smooth[k]) < 0.01) this.smooth[k] = 0;
+      c[k] = this.smooth[k];
     }
     this.live =
       [c.inner, c.outer, c.innerTurn, c.outerTurn].some((x) => Math.abs(x) > 0.2) ||
