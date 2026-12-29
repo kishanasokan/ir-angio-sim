@@ -54,8 +54,11 @@ export function Puncture({
   readonly onMiss: (text: string) => void;
 }) {
   const canvas = useRef<HTMLCanvasElement>(null);
+  // Shown as the other pictures are, patient's right on the left. In the groin the vein is medial to the artery, so
+  // the pair swaps sides between the two groins; in the right neck the jugular vein is lateral to the carotid.
+  const veinOnRight = def.access.label.startsWith('Right common femoral');
   const state = useRef({
-    x: 0.32,
+    x: veinOnRight ? 0.7 : 0.3,
     depth: 0,
     done: 0,
     hit: '',
@@ -79,8 +82,8 @@ export function Puncture({
     window.addEventListener('keyup', up);
     const [W, H] = [el.width, el.height];
     const tissue = tissueOf(W, H);
-    const artery = { x: 0.6, y: 0.5, r: 0.085 };
-    const cava = { x: 0.4, y: 0.54, r: 0.115 };
+    const artery = { x: veinOnRight ? 0.4 : 0.6, y: 0.5, r: 0.085 };
+    const cava = { x: veinOnRight ? 0.6 : 0.4, y: 0.54, r: 0.115 };
     let frame = 0;
     let last = performance.now();
     const loop = (now: number) => {
@@ -215,6 +218,11 @@ export function Puncture({
       g.lineTo(nx, H);
       g.stroke();
       g.setLineDash([]);
+      g.fillStyle = 'rgba(255,255,255,.85)';
+      g.font = '600 15px ui-sans-serif, system-ui, sans-serif';
+      g.textBaseline = 'alphabetic';
+      g.fillText('R', 12, H - 14);
+      g.fillText('L', W - 38, H - 14);
       // Depth marks.
       g.fillStyle = 'rgba(255,255,255,.6)';
       for (let i = 1; i < 8; i += 1) g.fillRect(W - (i % 2 ? 9 : 15), (i * H) / 8, i % 2 ? 6 : 12, 1.5);
@@ -229,7 +237,7 @@ export function Puncture({
       window.removeEventListener('keydown', down);
       window.removeEventListener('keyup', up);
     };
-  }, [onDone, onMiss, vein]);
+  }, [onDone, onMiss, vein, veinOnRight]);
   const hold = (x: number, y: number) => ({
     onPointerDown: () => (state.current.hold = { x, y }),
     onPointerUp: () => (state.current.hold = { x: 0, y: 0 }),
