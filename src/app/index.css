@@ -7,17 +7,19 @@
     ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 
-  --color-suite-950: #07090c;
-  --color-suite-900: #0c1117;
-  --color-suite-800: #121a23;
-  --color-suite-700: #1b2631;
-  --color-suite-600: #2a3846;
-  --color-ink-100: #e6edf3;
-  --color-ink-300: #a9b6c3;
-  --color-ink-500: #6b7b8c;
-  --color-accent-400: #4fb3bf;
+  --color-suite-950: #08090a;
+  --color-suite-900: #121416;
+  --color-suite-800: #1a1d20;
+  --color-suite-700: #25292d;
+  --color-suite-600: #3a4046;
+  --color-ink-100: #e8ebee;
+  --color-ink-300: #a7aeb5;
+  --color-ink-500: #757d85;
+  --color-accent-400: #8fc3e8;
   --color-caution-400: #f2b84b;
   --color-danger-400: #f06a5f;
+  /* The lamp color for "X-ray is on" and for the step in progress. */
+  --color-xray: #ffd34d;
 }
 
 html,
@@ -26,6 +28,95 @@ body,
   height: 100%;
 }
 
+html {
+  color-scheme: dark;
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #3a4046 transparent;
+}
+
 body {
   @apply bg-suite-950 font-sans text-ink-100 antialiased;
+}
+
+/* The angio suite: monitor in the middle on a wide screen; monitor on top and thumb pads below on a phone. */
+.suite {
+  display: grid;
+  height: 100dvh;
+  gap: 1px;
+  background: #1b1e22;
+  grid-template: 'case monitor side' minmax(0, 1fr) 'deck deck deck' auto / 18.5rem minmax(0, 1fr) 19.5rem;
+}
+.suite > * {
+  background: #0c0e10;
+}
+.suite .monitor-size {
+  width: min(100%, calc(100dvh - 5.2rem));
+}
+.suite-pad {
+  display: none;
+}
+@media (max-width: 1023px) {
+  .suite {
+    gap: 6px;
+    padding: 6px;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+    background: #0c0e10;
+    grid-template:
+      'case case' auto 'monitor monitor' auto 'deck deck' auto 'left right' minmax(7.5rem, 1fr)
+      / 1fr 1fr;
+  }
+  .suite .monitor-size {
+    width: min(100%, calc(100dvh - 21.5rem));
+  }
+  .suite .side {
+    display: none;
+  }
+  .suite-pad {
+    display: flex;
+  }
+}
+@media (max-width: 1023px) and (orientation: landscape) {
+  .suite {
+    grid-template: 'case monitor deck' auto 'left monitor right' minmax(0, 1fr) / minmax(0, 1fr) auto minmax(
+        0,
+        1fr
+      );
+  }
+  .suite .monitor-size {
+    width: calc(100dvh - 12px);
+  }
+  .suite .deck {
+    display: grid;
+    max-height: 50dvh;
+    grid-template-columns: repeat(4, 1fr);
+    align-content: start;
+    overflow: hidden auto;
+  }
+  .suite .deck button {
+    width: 100%;
+    min-width: 0;
+    min-height: 2.9rem;
+    padding-inline: 2px;
+    font-size: 11px;
+  }
+}
+
+/* Text burned into the picture, as on a real monitor. */
+.overlay {
+  font-size: 13px;
+  line-height: 1.35;
+  color: rgb(255 255 255 / 0.92);
+  font-variant-numeric: tabular-nums;
+  text-shadow:
+    0 0 3px #000,
+    0 0 2px #000;
+}
+
+.hero {
+  mask-image:
+    linear-gradient(to right, transparent, #000 38%), linear-gradient(to top, transparent, #000 22%);
+  mask-composite: intersect;
 }

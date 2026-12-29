@@ -9,7 +9,7 @@ import { INITIAL_RUMBLE, playRumble, rumbleStep, rumbleSupported, type RumbleSta
 import { createInputLoop, type InputLoop } from '../input/sources/inputLoop';
 import { createKeyboardSource, type KeyboardSource } from '../input/sources/keyboard';
 import { createPointerSource, type PointerSource } from '../input/sources/pointer';
-import type { PadReading } from '../input/sources/gamepad';
+import { notePadPress, padPressedOnce, type PadReading } from '../input/sources/gamepad';
 import { DeviceTube } from '../render/devices/deviceMesh';
 import { createRenderer, type BackendName, type RendererHandle } from '../render/renderer';
 import { Anatomy3dView } from '../render/scenes/anatomy3d';
@@ -77,7 +77,6 @@ export class SandboxRuntime {
   private puff: PuffState = NO_PUFF;
   private mapper: MapperState = INITIAL_MAPPER_STATE;
   private previousPad: RawPad | null = null;
-  private padPressed = false;
   private padStatus: PadStatus = 'none';
   private reading: PadReading | null = null;
   private view: View = 'fluoro';
@@ -96,10 +95,14 @@ export class SandboxRuntime {
     const settings = currentSettings();
     const demo =
       launch.demo === null ? undefined : data.sandbox.autopilot.find((script) => script.id === launch.demo);
-    const defaultWire = data.sandbox.initialStack.at(-1);
+    const options = data.sandbox.stackOptions;
+    const stack = options.find((option) => option.id === launch.stackId) ?? options[0];
+    const defaultWire = stack?.stack.at(-1);
     this.client = new PhysicsClient({
       caseId: CASE_ID,
       anatomyId: demo?.anatomy ?? launch.anatomyId,
+      // A demo runs on the case's first stack; setup's choices only differ from it when they name another.
+      ...(demo !== undefined || stack === options[0] ? {} : { stackId: stack?.id }),
       ...(launch.wire === defaultWire ? {} : { innerDevice: launch.wire }),
       ...(settings.tier === 'auto' ? {} : { tierId: settings.tier }),
       seed: SESSION_SEED,
@@ -293,12 +296,12 @@ export class SandboxRuntime {
     this.raf = requestAnimationFrame(this.tick);
     this.frames.add(now);
     const demoRunning = (this.snapshot?.autopilot ?? null) !== null;
-    const result = this.loop.frame(now, demoRunning);
+    const result = this.loop.frame(now, demoRunning, useSession.getState().panel !== null);
     this.mapper = result.mapper;
     this.reading = result.reading;
     const nav = padNav(result.reading.pad, this.previousPad);
     if (anyPress(result.reading.pad, this.previousPad)) {
-      this.padPressed = true;
+      notePadPress();
     }
     this.previousPad = result.reading.pad;
     this.padStatus =
@@ -306,7 +309,7 @@ export class SandboxRuntime {
         ? 'none'
         : !result.reading.standard
           ? 'non-standard'
-          : this.padPressed
+          : padPressedOnce()
             ? 'ready'
             : 'waiting';
     this.handleButtons(result.frame.buttons, nav.length > 0);
@@ -527,6 +530,7 @@ export class SandboxRuntime {
         mode: this.mapper.mode,
         fine: this.mapper.fine || shiftHeld,
         locked: false,
+        activeOuter: -1,
         demo: this.launch.demo,
         sheath,
         devices: [],
@@ -560,6 +564,7 @@ export class SandboxRuntime {
         generic: label?.generic ?? '',
         size: label?.size ?? '',
         tube: label?.tube ?? false,
+        role: label?.kind === 'microcatheter' ? 'microcatheter' : label?.tube === true ? 'catheter' : 'wire',
         depthMm: device.pastSheathTipMm,
         rotationDeg: device.hubRotationDeg,
         tipIn: tipLocation(device),
@@ -577,6 +582,7 @@ export class SandboxRuntime {
       mode: demo === null ? this.mapper.mode : snapshot.input.mode,
       fine: this.mapper.fine || shiftHeld,
       locked: snapshot.stack.locked,
+      activeOuter: snapshot.stack.activeOuter,
       demo,
       sheath,
       devices,

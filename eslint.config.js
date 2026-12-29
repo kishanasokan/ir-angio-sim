@@ -156,6 +156,7 @@ const MAGIC_NUMBERS = [
 export default defineConfig(
   globalIgnores([
     'dist/',
+    'dist-artifact/',
     'coverage/',
     'playwright-report/',
     'test-results/',
@@ -184,6 +185,11 @@ export default defineConfig(
     rules: { '@typescript-eslint/no-restricted-imports': ['error', { patterns: [NODE_ONLY] }] },
   },
   { files: ['src/**/*.tsx'], extends: [reactHooks.configs.flat['recommended-latest']] },
+  {
+    // The suite's Sim is a mutable engine object that a frame loop owns; the screen re-reads it about ten times a second.
+    files: ['src/suite/ui/**/*.tsx'],
+    rules: { 'react-hooks/refs': 'off', 'react-hooks/immutability': 'off', 'react-hooks/purity': 'off' },
+  },
   {
     files: ['scripts/**/*.ts', 'tests/**/*.ts', '*.config.{js,ts}'],
     languageOptions: { globals: globals.node },

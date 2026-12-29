@@ -32,3 +32,4 @@ Thumbs.db
 # Local editor and assistant files
 .DS_Store
 .claude/settings.local.json
+dist-artifact

@@ -35,6 +35,7 @@ function contentSecurityPolicy(): Plugin {
 export default defineConfig({
   // GitHub Pages serves the app from /<repo-name>/ (spec 01 §12).
   base: process.env.BASE_PATH ?? '/',
-  plugins: [react(), tailwindcss(), contentSecurityPolicy()],
+  // A relative base is the Claude artifact build, whose host sets its own content policy.
+  plugins: [react(), tailwindcss(), process.env.BASE_PATH === './' ? null : contentSecurityPolicy()],
   worker: { format: 'es' },
 });

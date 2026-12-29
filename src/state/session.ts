@@ -5,11 +5,13 @@ import { create } from 'zustand';
  * roadmap outline toggle and the toasts. Simulation state lives in the worker; this is only what the UI shows.
  */
 
-export type Screen = 'start' | 'setup' | 'sandbox';
+export type Screen = 'start' | 'cases' | 'setup' | 'sandbox';
 
 export interface Launch {
   readonly anatomyId: string;
   readonly sheathFrench: number;
+  /** One of the case's stack options; the case's first when absent. */
+  readonly stackId?: string;
   /** The rod model in the stack's inner slot. */
   readonly wire: string;
   /** An autopilot script to watch, or null for free play. */

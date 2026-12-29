@@ -19,6 +19,8 @@ import {
 } from './imaging/carm';
 import { quatAxis } from './math/quat';
 import { buildRod, rodKineticEnergy } from './rod/build';
+import { createRailWorld, railStep, restBendAngle, type RailDevice, type RailWorld } from './rail/rail';
+import { slidingFriction } from './rod/friction';
 import { createAccessFrame, placeKinematic, placeStraight, type AccessFrame } from './rod/insertion';
 import {
   createPhysicsDevice,
@@ -44,6 +46,8 @@ export interface TierParams {
   readonly substeps: number;
   /** m. */
   readonly segmentLength: number;
+  /** Rods (the default) or the rail fallback (spec 04 §6). */
+  readonly model?: 'rod' | 'rail';
 }
 
 export interface StackEntry {
@@ -80,6 +84,11 @@ export interface SimConfig {
     readonly slipSpin: number;
     /** Steps the devices relax into their rest shapes at load, before step 0. */
     readonly loadRelaxSteps: number;
+    /** Degenerate-contact fallback (spec 04 §3.2): contact-normal tilt, rad, and contact compliance, m/N. */
+    readonly symmetryBreak: number;
+    readonly contactFallbackCompliance: number;
+    /** Rail tier: hub force per metre of push beyond a cap, N/m (spec 04 §6). */
+    readonly railCapStiffness: number;
   };
   readonly feedback: {
     readonly hubForceWarning: number;
@@ -111,6 +120,8 @@ interface DeviceRecord {
   readonly bendD1: number;
   readonly bendD2: number;
   hubForce: number;
+  /** The device-in-device friction part of hubForce (spec 04 §2.3), N. */
+  frictionForce: number;
   tipForce: number;
   wallStress: number;
   tipSegment: number;
@@ -129,7 +140,10 @@ export interface DeviceView {
   readonly rod: PhysicsDevice['rod'];
   readonly inserted: number;
   readonly rotation: number;
+  /** Axial force at the hub, N: positive while the hand pushes against resistance. */
   readonly hubForce: number;
+  /** The part of hubForce from friction against the devices around and inside it (spec 04 §2.3), N. */
+  readonly frictionForce: number;
   readonly tipForce: number;
   readonly wallStress: number;
   /** Index of the anatomy segment holding the tip, or −1 (inside the sheath, or free space). */
@@ -147,6 +161,10 @@ export class SimEngine {
   private lumen: Lumen | null = null;
   private frame: AccessFrame | null = null;
   private world: PhysicsWorld | null = null;
+  /** The rail fallback's path and inputs, on a rail tier only. */
+  private rail: RailWorld | null = null;
+  private railDevices: RailDevice[] = [];
+  private accessNode = '';
   private records: DeviceRecord[] = [];
   private stack: StackState = createStack(0);
   private carm: CarmState | null = null;
@@ -164,6 +182,7 @@ export class SimEngine {
   private swap: SwapState | null = null;
   private blocked = false;
   private readonly hit: LumenHit = createLumenHit();
+  private readonly frictionScratch = new Float64Array(2 * VEC3);
 
   load(config: SimConfig): void {
     this.config = config;
@@ -205,6 +224,16 @@ export class SimEngine {
   /** Substeps whose linear system was not positive definite; zero in a healthy run. */
   get solveFailures(): number {
     return this.world?.solveFailures ?? 0;
+  }
+
+  /** Substeps that the degenerate-contact fallback's tilted normals (spec 04 §3.2 step 1) let solve. */
+  get contactFallbacks(): number {
+    return this.world?.contactFallbacks ?? 0;
+  }
+
+  /** Substeps that also needed compliant contact rows (spec 04 §3.2 step 2). */
+  get compliantFallbacks(): number {
+    return this.world?.compliantFallbacks ?? 0;
   }
 
   /** Queues a step-stamped command; it applies at the start of its step (or the next step, if already past). */
@@ -284,11 +313,15 @@ export class SimEngine {
     this.lastFluoro = frame.triggers.fluoro;
     this.lastInject = frame.triggers.inject;
 
-    const h = dt / tier.substeps;
-    for (let s = 0; s < tier.substeps; s += 1) {
-      physicsSubstep(world, h, (s + 1) * h);
+    if (this.rail !== null) {
+      this.stepRail(dt);
+    } else {
+      const h = dt / tier.substeps;
+      for (let s = 0; s < tier.substeps; s += 1) {
+        physicsSubstep(world, h, (s + 1) * h);
+      }
+      placeKinematicParts(world);
     }
-    placeKinematicParts(world);
     this.finishStep(dt);
   }
 
@@ -309,6 +342,7 @@ export class SimEngine {
       inserted: physics.inserted,
       rotation: physics.rotation,
       hubForce: record.hubForce,
+      frictionForce: record.frictionForce,
       tipForce: record.tipForce,
       wallStress: record.wallStress,
       tipSegment: record.tipSegment,
@@ -529,6 +563,7 @@ export class SimEngine {
       bendD1: bendNorm > 0 ? bendD1 / bendNorm : 0,
       bendD2: bendNorm > 0 ? bendD2 / bendNorm : 0,
       hubForce: 0,
+      frictionForce: 0,
       tipForce: 0,
       wallStress: 0,
       tipSegment: -1,
@@ -544,6 +579,7 @@ export class SimEngine {
       throw new Error(`SimEngine: anatomy ${anatomy.id} has no access "${config.accessId}".`);
     }
     this.anatomy = anatomy;
+    this.accessNode = access.node;
     this.lumen = anatomy.segments.length > 0 ? buildLumen(anatomy, config.physics.lumenGridCell) : null;
     this.frame = createAccessFrame(access.position, access.direction, config.sheathLength);
     this.resetDevices();
@@ -581,11 +617,15 @@ export class SimEngine {
       record.physics.insertRate = 0;
       record.physics.rotateRate = 0;
     }
-    for (let n = 0; n < config.physics.loadRelaxSteps; n += 1) {
+    // Rail devices have no rest shape to relax into: they are placed on the path.
+    for (let n = 0; n < (this.rail === null ? config.physics.loadRelaxSteps : 0); n += 1) {
       for (let s = 0; s < tier.substeps; s += 1) {
         physicsSubstep(world, h, (s + 1) * h);
       }
       placeKinematicParts(world);
+    }
+    if (this.rail !== null) {
+      this.stepRail(0);
     }
     for (const record of this.records) {
       record.physics.hubForceSum = 0;
@@ -594,8 +634,77 @@ export class SimEngine {
     }
   }
 
-  private rebuildWorld(): void {
+  /**
+   * One rail step (spec 04 §6): each device's depth and rotation follow its rates, the rail places it on the shared
+   * path, and push beyond a cap becomes its hub force and tip force.
+   */
+  private stepRail(dt: number): void {
+    const rail = this.rail;
+    if (rail === null) {
+      return;
+    }
+    const tier = this.requireTier();
+    this.records.forEach((record, d) => {
+      const physics = record.physics;
+      const rod = physics.rod;
+      physics.currentInserted = Math.min(
+        rod.segmentCount * rod.segmentLength,
+        Math.max(0, physics.inserted + physics.insertRate * dt),
+      );
+      physics.currentRotation = physics.rotation + physics.rotateRate * dt;
+      const input = this.railDevices[d];
+      if (input !== undefined) {
+        input.rod = rod;
+        input.inserted = physics.currentInserted;
+        input.rotation = physics.currentRotation;
+        input.bendD1 = record.bendD1;
+        input.bendD2 = record.bendD2;
+        // A curl (a pigtail) chooses like a tip bent square to the shaft.
+        input.bendAngle = Math.min(Math.PI / 2, restBendAngle(rod));
+      }
+    });
+    const result = railStep(rail, this.railDevices, dt);
+    this.records.forEach((record, d) => {
+      const physics = record.physics;
+      const force = result.hubForce[d] ?? 0;
+      physics.hubForceSum = force * tier.substeps;
+      physics.tipForceSum = force * tier.substeps;
+      physics.firstOwned = result.firstFree[d] ?? physics.rod.segmentCount + 1;
+      physics.firstDynamic = physics.firstOwned;
+    });
+  }
+
+  /** The rail world for a rail tier; a device swap keeps the path its tips have chosen. */
+  private rebuildRail(keepPath: boolean): void {
     const config = this.requireConfig();
+    if (this.requireTier().model !== 'rail') {
+      this.rail = null;
+      this.railDevices = [];
+      return;
+    }
+    if (!keepPath || this.rail === null) {
+      this.rail = createRailWorld(
+        this.currentAnatomy,
+        this.requireFrame(),
+        this.accessNode,
+        this.records.length,
+        config.physics.railCapStiffness,
+        config.physics.lumenMargin,
+      );
+    }
+    this.railDevices = this.records.map((record) => ({
+      rod: record.physics.rod,
+      inserted: record.physics.inserted,
+      rotation: record.physics.rotation,
+      bendD1: record.bendD1,
+      bendD2: record.bendD2,
+      bendAngle: 0,
+    }));
+  }
+
+  private rebuildWorld(keepRailPath = false): void {
+    const config = this.requireConfig();
+    this.rebuildRail(keepRailPath);
     this.world = createPhysicsWorld(
       this.records.map((record) => record.physics),
       this.requireFrame(),
@@ -610,6 +719,8 @@ export class SimEngine {
         slipSpeed: config.physics.slipSpeed,
         slipSpin: config.physics.slipSpin,
         tipForceNodes: config.feedback.tipForceNodes,
+        symmetryBreak: config.physics.symmetryBreak,
+        contactFallbackCompliance: config.physics.contactFallbackCompliance,
       },
     );
   }
@@ -694,7 +805,7 @@ export class SimEngine {
     if (swap.phase === 'withdraw') {
       if (inner.physics.inserted <= 0) {
         this.records[index] = this.makeRecord(this.spec(swap.target), 0, inner.physics.rotation);
-        this.rebuildWorld();
+        this.rebuildWorld(true);
         swap.phase = 'feed';
       } else {
         inner.physics.insertRate = -Math.min(speed, inner.physics.inserted / dt);
@@ -758,6 +869,10 @@ export class SimEngine {
       record.tipForce = physics.tipForceSum / tier.substeps;
       physics.hubForceSum = 0;
       physics.tipForceSum = 0;
+    }
+    this.addDeviceFriction();
+    for (const record of this.records) {
+      const physics = record.physics;
       // Wall stress: ∫ max(0, tip normal force − threshold) dt (docs/M1-plan.md D16).
       record.wallStress += Math.max(0, record.tipForce - config.feedback.wallStressThreshold) * dt;
 
@@ -796,6 +911,52 @@ export class SimEngine {
       record.tipSegment = segment;
     }
     this.stepCount += 1;
+  }
+
+  /**
+   * Device-in-device friction (spec 04 §2.3). Each device rubs on the innermost device around it at every arc; where
+   * their insertion rates differ, the friction acts on both hubs, equal and opposite, against each one's motion
+   * relative to the other: the driven hand feels resistance, the pinning hand feels drag. Below frictionSlipSpeed the
+   * force grows linearly with the relative speed, as wall friction does.
+   */
+  private addDeviceFriction(): void {
+    const config = this.requireConfig();
+    const frame = this.requireFrame();
+    for (const record of this.records) {
+      record.frictionForce = 0;
+    }
+    for (let i = 1; i < this.records.length; i += 1) {
+      const inner = this.records[i] as DeviceRecord;
+      // Arcs held by a device between this pair belong to that device's pair.
+      let covered = frame.sheathLength;
+      for (let o = i - 1; o >= 0; o -= 1) {
+        const outer = this.records[o] as DeviceRecord;
+        const upper = Math.min(outer.physics.inserted, inner.physics.inserted);
+        const relative = inner.physics.insertRate - outer.physics.insertRate;
+        const slip = Math.min(1, Math.max(-1, relative / config.physics.slipSpeed));
+        if (upper > covered && slip !== 0) {
+          const force =
+            slip *
+            slidingFriction(
+              outer.physics.rod,
+              outer.physics.inserted,
+              inner.physics.rod,
+              inner.physics.inserted,
+              covered,
+              upper,
+              outer.physics.lumenFriction,
+              inner.hubForce,
+              this.frictionScratch,
+            );
+          inner.frictionForce += force;
+          outer.frictionForce -= force;
+        }
+        covered = Math.max(covered, outer.physics.inserted);
+      }
+    }
+    for (const record of this.records) {
+      record.hubForce += record.frictionForce;
+    }
   }
 
   /** The anatomy segment whose capsule holds the tip most deeply; −1 inside the sheath or in free space. */

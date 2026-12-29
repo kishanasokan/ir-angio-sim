@@ -9,9 +9,14 @@ import {
   startClock,
   targetStep,
 } from '../../src/worker/timing';
+import { readDataFiles } from '../../scripts/lib/dataFiles';
+import { defaultInputSettings } from '../../src/data/inputConfig';
+import { sandboxSession } from '../../src/data/sessionSetup';
+import { sandboxConfig } from '../../src/data/simConfig';
+import type { InputSettings } from '../../src/input/mapping/settings';
 import { NEUTRAL_AXES, neutralFrame } from '../../src/sim/core/records';
-import { demoSetup } from '../golden/demo';
-import { repository } from '../helpers/repository';
+import { APP_VERSION, demoSession, demoSetup } from '../golden/demo';
+import { DATA_ROOT, repository } from '../helpers/repository';
 
 describe('loop timing', () => {
   it('turns wall time into a target step, and pausing stops it', () => {
@@ -25,10 +30,15 @@ describe('loop timing', () => {
     expect(targetStep(clock, 4100, 500)).toBe(300);
   });
 
-  it('chooses the standard tier when the high tier costs more than the budget', () => {
+  it('chooses the first tier within the budget, else the fallback', () => {
     expect(physicsPerFrame(0.25, 1000, 60)).toBeCloseTo(4.1667, 4);
-    expect(chooseTier(4.2, 4, 'high', 'standard')).toBe('standard');
-    expect(chooseTier(3.9, 4, 'high', 'standard')).toBe('high');
+    expect(chooseTier([{ id: 'high', msPerFrame: 3.9 }], 4, 'fallback')).toBe('high');
+    const costs = [
+      { id: 'high', msPerFrame: 4.2 },
+      { id: 'standard', msPerFrame: 1.5 },
+    ];
+    expect(chooseTier(costs, 4, 'fallback')).toBe('standard');
+    expect(chooseTier(costs, 1, 'fallback')).toBe('fallback');
   });
 
   it('benchmarks the high tier at depth with the clock it is given', () => {
@@ -37,9 +47,20 @@ describe('loop timing', () => {
     const cheap = benchmarkTier(repository(), () => (fake += 1));
     expect(cheap.tierId).toBe('high');
     expect(cheap.highMsPerFrame).toBeCloseTo(physicsPerFrame(1 / 300, 1000, 60), 9);
-    // A clock that advances 2 s per reading: far over the 4 ms budget.
+    // A clock that advances 2 s per reading: far over the 4 ms budget on both rod tiers, so the rail fallback.
     let slow = 0;
-    expect(benchmarkTier(repository(), () => (slow += 2000)).tierId).toBe('standard');
+    const choice = benchmarkTier(repository(), () => (slow += 2000));
+    expect(choice.costs.map((cost) => cost.id)).toEqual(['high', 'standard']);
+    expect(choice.tierId).toBe('fallback');
+    // A clock that is slow only for the high tier's run: the standard tier.
+    let reading = 0;
+    let calls = 0;
+    const mixed = benchmarkTier(repository(), () => {
+      calls += 1;
+      reading += calls <= 2 ? 2000 : 1;
+      return reading;
+    });
+    expect(mixed.tierId).toBe('standard');
   });
 });
 
@@ -67,5 +88,36 @@ describe('session runner', () => {
     const session = new Session(demoSetup());
     expect(session.advance(1000, 64)).toBe(64);
     expect(session.engine.currentStep).toBe(64);
+  });
+
+  it("drives a demo the same way whatever input settings the learner chose (unit test 10's last case)", () => {
+    // Long enough for the wire to advance, turn and fluoro to tap: every kind of autopilot input.
+    const steps = 3000;
+    const run = (settings?: InputSettings) => {
+      const setup = sandboxSession(repository(), {
+        appVersion: APP_VERSION,
+        files: readDataFiles(DATA_ROOT),
+        ...(settings === undefined ? {} : { settings }),
+      });
+      const session = demoSession('sandbox-c-left', setup);
+      session.advance(steps, steps);
+      return session;
+    };
+    const defaults = run();
+    const learner = run({
+      ...defaultInputSettings(repository()),
+      deadZone: 0.3,
+      responseExponent: 3,
+      invertLeftY: true,
+      invertRightY: true,
+      mirrorSticks: true,
+    });
+    expect(defaults.engine.currentStep).toBe(steps);
+    expect(learner.log.settings).not.toEqual(defaults.log.settings);
+    expect(learner.log.frames).toEqual(defaults.log.frames);
+    expect(learner.engine.hash()).toBe(defaults.engine.hash());
+    expect(defaults.engine.device(1).inserted).toBeGreaterThan(
+      sandboxConfig(repository()).stack[1]!.inserted,
+    );
   });
 });
