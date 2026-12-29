@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useSession } from '../state/session';
 import { SandboxSetup } from '../ui/SandboxSetup';
 import { StartScreen } from '../ui/StartScreen';
@@ -6,10 +6,26 @@ import { StartScreen } from '../ui/StartScreen';
 // The sandbox brings three.js and the renderer; loading it on demand keeps the first load small (spec 01 §8).
 const SandboxScreen = lazy(async () => ({ default: (await import('../ui/SandboxScreen')).SandboxScreen }));
 
+// The case suite is separate from the sandbox: its own light engine and a 2D canvas monitor, no three.js.
+const Cases = lazy(async () => ({ default: (await import('../suite/ui/Cases')).Cases }));
+
 /** The app shell: the start screen, sandbox setup or the sandbox (main.tsx has already loaded /data and settings). */
 export function App() {
   const screen = useSession((state) => state.screen);
   const launch = useSession((state) => state.launch);
+  const goTo = useSession((state) => state.goTo);
+  // A link can open a case directly: #gda-bleed or ?case=gda-bleed.
+  const [linked] = useState(() => new URLSearchParams(location.search).get('case') ?? location.hash.slice(1));
+  useEffect(() => {
+    if (/^[a-z0-9-]+$/.test(linked)) goTo('cases');
+  }, [linked, goTo]);
+  if (screen === 'cases') {
+    return (
+      <Suspense fallback={<main className="h-full bg-suite-950" aria-busy="true" />}>
+        <Cases linked={linked} onBack={() => goTo('start')} />
+      </Suspense>
+    );
+  }
   if (screen === 'sandbox' && launch !== null) {
     return (
       <Suspense fallback={<main className="h-full bg-suite-950" aria-busy="true" />}>

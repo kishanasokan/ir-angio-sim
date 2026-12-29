@@ -43,16 +43,19 @@ export function StartScreen() {
           <Eyebrow>Interventional radiology</Eyebrow>
           <h1 className="mt-3 text-4xl font-semibold tracking-tight sm:text-5xl">IR Angio Suite Simulator</h1>
           <p className="mt-4 max-w-xl text-base leading-relaxed text-ink-300">
-            Real wires and catheters, modeled as physical rods inside vessels, driven by a game controller.
-            Milestone M1: a device sandbox with three test phantoms.
+            Steer wires and catheters under fluoroscopy, run angiograms and treat patients, from bleeding
+            ulcers to stroke. Play with a controller, or with a keyboard and mouse.
           </p>
 
           <div className="mt-8 flex flex-wrap gap-3">
-            <Button variant="primary" data-testid="enter-sandbox" autoFocus onClick={() => goTo('setup')}>
-              Enter sandbox
+            <Button variant="primary" data-testid="open-cases" autoFocus onClick={() => goTo('cases')}>
+              Choose a case
+            </Button>
+            <Button data-testid="enter-sandbox" onClick={() => goTo('setup')}>
+              Physics sandbox
             </Button>
             <Button data-testid="watch-demo" onClick={() => setSheet(sheet === 'demos' ? null : 'demos')}>
-              Watch a demo
+              Sandbox demos
             </Button>
             <Button onClick={() => setSheet(sheet === 'controls' ? null : 'controls')}>Controls</Button>
             <Button onClick={() => setSheet(sheet === 'settings' ? null : 'settings')}>Settings</Button>

@@ -5,7 +5,7 @@ import { create } from 'zustand';
  * roadmap outline toggle and the toasts. Simulation state lives in the worker; this is only what the UI shows.
  */
 
-export type Screen = 'start' | 'setup' | 'sandbox';
+export type Screen = 'start' | 'cases' | 'setup' | 'sandbox';
 
 export interface Launch {
   readonly anatomyId: string;
