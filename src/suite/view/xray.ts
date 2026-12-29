@@ -20,11 +20,12 @@ export interface Pose {
 const SIZE = 960;
 const DEG = Math.PI / 180;
 
-function make(size = SIZE): [HTMLCanvasElement, CanvasRenderingContext2D] {
+/** `soft` keeps the canvas in main memory: thousands of blended strokes are faster there than on a weak graphics chip. */
+function make(size = SIZE, soft = false): [HTMLCanvasElement, CanvasRenderingContext2D] {
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
-  const ctx = canvas.getContext('2d', { willReadFrequently: false });
+  const ctx = canvas.getContext('2d', { willReadFrequently: soft });
   if (!ctx) throw new Error('This browser has no 2D canvas.');
   return [canvas, ctx];
 }
@@ -93,12 +94,12 @@ export class XRay {
   /** Freezes breathing and heartbeat, for the reference picture. */
   private steady = false;
   private readonly out: CanvasRenderingContext2D;
-  private readonly tools = make();
-  private readonly glow = make();
+  private readonly tools = make(SIZE, true);
+  private readonly glow = make(SIZE, true);
   private readonly bones = make();
   private bonesKey = '';
   private readonly gpu = Gpu.create(SIZE);
-  private readonly dye = make();
+  private readonly dye = make(SIZE, true);
   private readonly held = make();
   readonly reference = make(384);
   /** Highest contrast each node reached in the latest run: the roadmap. */

@@ -87,6 +87,7 @@ export function SuiteView({
     let shown = 0;
     let carry = 0;
     let cost = 0;
+    let gap = 16;
     let beat = 0;
     let lastMistakes = sim.mistakes.length;
     let ended = false;
@@ -117,7 +118,10 @@ export function SuiteView({
     };
     const loop = (now: number) => {
       frame = requestAnimationFrame(loop);
-      const dt = Math.min(0.1, (now - last) / 1000);
+      // The graphics card works after the draw call returns, so the time between frames shows its true load.
+      gap += (Math.min(1000, now - last) - gap) * 0.2;
+      // A slow computer still runs in real time, down to four frames a second.
+      const dt = Math.min(0.25, (now - last) / 1000);
       last = now;
       const u = ui.current;
       const { controls, presses } = hands.read(dt, u.panel !== null);
@@ -158,7 +162,7 @@ export function SuiteView({
       const mode: Mode = u.map ? 'map' : sim.run ? 'dsa' : controls.fluoro ? 'fluoro' : 'hold';
       u.showMode = mode;
       // About 30 pictures a second; a slow graphics chip gets fewer, so the hands never lag.
-      if (now - drawn > Math.max(mode === 'hold' ? 200 : 30, cost * 1.6)) {
+      if (now - drawn > Math.max(mode === 'hold' ? 200 : 30, cost * 1.6, gap > 45 ? gap * 3 : 0)) {
         drawn = now;
         const before = performance.now();
         view.draw(sim, mode, sim.guided ? goalOf(sim) : null);

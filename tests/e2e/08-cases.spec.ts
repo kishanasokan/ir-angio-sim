@@ -12,16 +12,16 @@ test('a case runs from the library to the debrief with the keyboard', async ({ p
   await page.getByTestId('skip-access').click();
   const suite = page.getByTestId('suite');
 
-  // Hold a DSA run: step 1 is done once it is released.
+  // Hold a DSA run: step 1 is done once it is released. The case's own clock says how long, however slow the machine.
   await page.keyboard.down('f');
-  await page.waitForTimeout(4500);
+  await expect(suite).toContainText('Fluoro time 0:04', { timeout: 30_000 });
   await page.keyboard.up('f');
   await expect(suite).toHaveAttribute('data-step', '1');
 
   // The wire crosses the lesion, the catheter follows into the aorta.
   await page.keyboard.down('Space');
   await page.keyboard.down('w');
-  await page.waitForTimeout(3500);
+  await expect(suite).toContainText('Fluoro time 0:08', { timeout: 30_000 });
   await page.keyboard.up('w');
   await page.keyboard.down('ArrowUp');
   await expect(suite).toHaveAttribute('data-step', '2', { timeout: 20_000 });
